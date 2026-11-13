@@ -51,8 +51,11 @@
 .list li:last-child { border:0; }
 .auth { width:min(940px,92%); margin:auto; min-height:100dvh; display:grid; align-content:center; }
 .authGrid { display:grid; grid-template-columns: .9fr 1.1fr; border:1px solid #ded8d0; border-radius:24px; overflow:hidden; background:#fffdf8; }
-.authArt { display:grid; align-content:space-between; gap:30px; padding:32px; background:#49359c; color:white; }
+.authArt { display:grid; align-content:space-between; gap:24px; padding:32px; background:#49359c; color:white; }
 .authArt img { width:min(100%,285px); height:auto; justify-self:center; }
+.demoLinks { display:grid; gap:8px; }
+.demoLinks a { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 13px; border-radius:11px; background:#ffffff18; border:1px solid #ffffff2b; font-size:.93rem; font-weight:600; transition:background-color 140ms ease, transform 140ms ease; }
+.demoLinks a:hover { background:#ffffff2b; transform:translateX(2px); }
 .brand { font-size:24px; font-weight:750; }
 .authForm { padding:clamp(24px,4vw,50px); }
 .chart { width:100%; max-height:190px; }
@@ -74,9 +77,10 @@
 @supports not (top:anchor(bottom)) { .roleMenu { position:absolute; inset:0; margin:auto; width:min(280px,90vw); height:fit-content; } }
 @media(max-width:800px){
   .register .authGrid { grid-template-columns:1fr; }
-  .register .authArt { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 18px; }
+  .register .authArt { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:10px 18px; }
   .register .authArt img { display:none; }
-  .register .authArt a { font-size:.85rem; }
+  .register .demoLinks { display:flex; flex-wrap:wrap; gap:6px; }
+  .register .authArt a { font-size:.82rem; padding:6px 10px; }
 }
 @media(max-width:480px){
   .register .form { gap:9px 10px; }
@@ -97,15 +101,22 @@
 .filterMenu button { display:flex; justify-content:space-between; width:100%; padding:9px 12px; border:0; border-radius:8px; background:transparent; color:#283d30; }
 .filterMenu button[aria-pressed=true],.filterMenu button:hover,.filterMenu button:focus-visible,.reviewLink:hover,.pagination button:enabled:hover { background:#dceddf; }
 @supports not (top:anchor(bottom)) { .filterMenu { inset:0; margin:auto; width:200px; height:fit-content; } }
-.tableWrap { overflow-x:auto; margin-top:22px; }
+.historyHeader { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.emptyHistory { margin-top:16px; color:#585464; }
+.tableWrap { overflow-x:auto; margin-top:18px; border:1px solid #e4e5dc; border-radius:14px; background:#fffdf8; }
 .historyTable { width:100%; border-collapse:collapse; text-align:left; font-variant-numeric:tabular-nums; }
-.historyTable th,.historyTable td { padding:12px; white-space:nowrap; }
-.historyTable thead { background:#f0f3ed; color:#435548; font-size:.92em; }
+.historyTable th,.historyTable td { padding:14px 18px; white-space:nowrap; vertical-align:middle; }
+.historyTable thead { background:#f0f3ed; color:#324538; font-size:1.02rem; font-weight:700; border-bottom:1px solid #e4e5dc; }
+.historyTable tbody tr { cursor:pointer; transition:background-color 140ms ease; }
+.historyTable tbody tr:hover { background:#edf5ef; }
+.historyTable tbody tr:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; background:#edf5ef; }
 .historyTable tbody tr + tr { border-top:1px solid #e4e5dc; }
+.historyTable th:first-child,.historyTable td:first-child { min-width:220px; }
+.historyTable th:nth-child(n+2):nth-child(-n+4),.historyTable td:nth-child(n+2):nth-child(-n+4) { text-align:center; }
 .historyTable td:last-child,.historyTable thead th:last-child { text-align:right; }
-.typeTag { padding:4px 10px; background:#ece7f8; color:#54398b; border-radius:8px; font-weight:600; }
+.typeTag { padding:4px 10px; background:#ece7f8; color:#54398b; border-radius:8px; font-weight:600; font-size:.9rem; }
 .typeTag[data-mode=practice] { background:#f8ebca; color:#715119; }
-.pagination { display:flex; justify-content:flex-end; align-items:center; gap:14px; padding-top:16px; border-top:1px solid #e4e5dc; }
+.pagination { display:flex; justify-content:flex-end; align-items:center; gap:14px; padding-top:14px; }
 .roomPage { align-self:start; padding-block:clamp(12px,4dvh,40px) clamp(10px,2.4dvh,26px); }
 .roomToolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px 16px; margin-bottom:clamp(10px,2dvh,20px); }
 .roomToolbar .tabs { margin:0; }
