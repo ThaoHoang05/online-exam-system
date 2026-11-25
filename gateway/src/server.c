@@ -13,6 +13,23 @@
 struct pollfd fds[MAX_CLIENT + 1];
 struct StreamBuffer streams[MAX_CLIENT+1];
 
+int processMessage(struct pollfd *p, char *msg){
+    char serverMsg[64];
+    strcpy(serverMsg, "Server da nhan duoc tin\n");
+    printf("[%ld] Client Message: %s\n", p-fds, msg);
+    if(strcmp(msg,"Exit") == 0){
+        strcpy(serverMsg, "Bye!\n");
+        send(p->fd, serverMsg, strlen(serverMsg)+1, 0);
+        printf("Client [%ld] exited!\n", p-fds);
+        close(p->fd);
+        p->fd = -1;
+        return 1;
+    }
+
+    send(p->fd, serverMsg, strlen(serverMsg)+1, 0);
+    return 0;
+}
+
 void handleClient(struct pollfd *p, struct StreamBuffer *stream){
     // Received a msg from client
     size_t space = STREAM_BUF_SIZE - stream->len;
@@ -26,6 +43,20 @@ void handleClient(struct pollfd *p, struct StreamBuffer *stream){
         printf("[%ld] Client is disconnected\n", p - fds);
         p->fd = -1;
         return;
+    }
+
+    // printf message
+    stream->len += bytes;
+    char msg[STREAM_BUF_SIZE];
+    while (1) {
+        int r = streamNextMessage(stream, msg, sizeof(msg));
+        if (r == 0) break;                     // hết tin đủ, chờ lần poll sau
+        if (r == -1) {                         // tin quá dài
+            printf("[%ld] Message too long\n", p - fds);
+            close(p->fd); p->fd = -1;
+            return;
+        }
+        if (processMessage(p, msg) == 1) return;   // client đã bị đóng (Exit)
     }
 }
 
@@ -46,7 +77,7 @@ int main(int argc, char *argv[]){
     }
     int port = atoi(argv[1]);
     if(port <=0 || port > 65535){
-        fprintf(stderr, "ERROR: Port number should be in range of (0, 65535]");
+        fprintf(stderr, "ERROR: Port number should be in range of (0, 65535]\n");
         return -1;
     }
     /*-- Create server socket --*/
@@ -66,7 +97,7 @@ int main(int argc, char *argv[]){
     serverAddress.sin_family = AF_INET;
     serverAddress.sin_port = htons(port);
     serverAddress.sin_addr.s_addr = htonl(INADDR_ANY);
-    if(bind(sockFd,(struct sockaddr *) &serverAddress, &serverLen) < 0){
+    if(bind(sockFd,(struct sockaddr *) &serverAddress, serverLen) < 0){
         perror("bind");
         return -1;
     }
@@ -81,6 +112,8 @@ int main(int argc, char *argv[]){
     // Initial client poll fd array
     for(int i = 0; i < MAX_CLIENT + 1; i++){
         fds[i].fd = -1;
+        fds[i].events = 0;
+        fds[i].revents = 0;
     }
     // set fds[0] to sockfd
         fds[0].fd = sockFd;
@@ -108,7 +141,7 @@ int main(int argc, char *argv[]){
                     fds[i].fd = connFd;
                     fds[i].events = POLLIN;
                     streamInit(&streams[i]);
-                    printf("New Client in [%d]", i);
+                    printf("New Client in [%d]\n", i);
                     isFull = 0;
                     break;
                 }
