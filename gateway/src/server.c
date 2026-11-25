@@ -36,11 +36,13 @@ void handleClient(struct pollfd *p, struct StreamBuffer *stream){
     ssize_t bytes = recv(p->fd,stream->data + stream->len, space, 0);
     if(bytes < 0){
         perror("recv");
+        close(p->fd);
         p->fd = -1;
         return;
     }
     if(bytes == 0){
         printf("[%ld] Client is disconnected\n", p - fds);
+        close(p->fd);
         p->fd = -1;
         return;
     }
@@ -161,7 +163,7 @@ int main(int argc, char *argv[]){
     }
 
     // clear fds
-    for(int i = 0; i < MAX_CLIENT; i++)fds[i].fd = -1;
+    for(int i = 0; i < MAX_CLIENT + 1; i++)fds[i].fd = -1;
     close(sockFd);
 
     return 0;
