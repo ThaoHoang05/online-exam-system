@@ -1,18 +1,13 @@
 import type { ReactNode } from "react";
-import { AppHeader } from "@/components/layout/AppHeader";
-import styles from "./student-layout.module.css";
-
-const studentNavigation = [
-  { label: "Phòng thi", href: "/student/rooms", icon: "door" },
-  { label: "Luyện tập", href: "/student/practice", icon: "book" },
-  { label: "Thống kê", href: "/student/statistics", icon: "chart" },
-] as const;
+import { ChiiHeader } from "@/features/student-chii/ChiiHeader";
 
 export default function StudentLayout({ children }: { children: ReactNode }) {
   return (
-    <div className={styles.shell}>
-      <AppHeader homeHref="/student/dashboard" items={studentNavigation} name="Hạnh Nhi" role="Sinh viên" />
-      {children}
+    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+      <ChiiHeader />
+      <main style={{ flex: 1, width: "100%", maxWidth: 1320, margin: "0 auto", padding: "24px 24px 56px" }}>
+        {children}
+      </main>
     </div>
   );
 }

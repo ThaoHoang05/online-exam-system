@@ -1,12 +1,18 @@
-import { HeaderArt } from "@/components/layout/HeaderArt";
+import { ChiiBear } from "@/components/mascot/ChiikawaMascots";
 import styles from "./page-loading.module.css";
 
-export function PageLoading({ label = "Đang tải trang…" }: { label?: string }) {
+export function PageLoading({ label = "Đang tải dữ liệu..." }: { label?: string }) {
   return (
-    <div className={styles.stage} role="status">
-      <span className={styles.logo} aria-hidden="true"><HeaderArt name="logo" /></span>
-      <span>{label}</span>
-      <span className={styles.track} aria-hidden="true" />
+    <div className={styles.page} role="status" aria-live="polite">
+      <div className={styles.mascotBounce}>
+        <ChiiBear size={80} mood="happy" />
+      </div>
+      <div className={styles.dots} aria-hidden="true">
+        <span className={styles.dot} />
+        <span className={styles.dot} />
+        <span className={styles.dot} />
+      </div>
+      <p className={styles.text}>{label}</p>
     </div>
   );
 }

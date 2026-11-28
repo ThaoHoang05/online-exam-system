@@ -1,23 +1,46 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8f5ee;
-  --surface: #fffdf8;
-  --foreground: #202238;
-  --muted: #696978;
-  --border: #dfdcd4;
-  --accent: #5041b8;
-  --accent-dark: #3d3191;
-  --accent-soft: #f0edf9;
-  --yellow: #f6d979;
-}
+  --bg-cream: #fffaf3;
+  --bg-dot: #f5e2db;
+  --surface: #ffffff;
+  --surface-soft: #fff5f7;
+  --surface-blue: #f1faff;
+  --ink: #2f2420;
+  --ink-muted: #52423c;
+  --border: #f0dfd8;
+  --border-strong: #e3c3b8;
 
-body {
-  margin: 0;
-  min-height: 100vh;
-  background: var(--background);
-  color: var(--foreground);
-  line-height: 1.5;
+  --pink: #ff8fae;
+  --pink-dark: #e66789;
+  --pink-soft: #ffedf2;
+
+  --blue: #79c7e6;
+  --blue-dark: #439ec2;
+  --blue-soft: #e9f7fd;
+
+  --yellow: #ffd966;
+  --yellow-dark: #d4a119;
+  --yellow-soft: #fff8de;
+
+  --mint: #6fd3a6;
+  --mint-dark: #359d70;
+  --mint-soft: #e9faf2;
+
+  --lavender: #c2a9f5;
+  --lavender-dark: #8663cc;
+  --lavender-soft: #f4eeff;
+
+  --danger: #f06e7d;
+  --danger-soft: #ffeff1;
+
+  --shadow-card: 0 6px 0 #f2dfd7, 0 12px 24px rgba(120, 82, 70, 0.08);
+  --shadow-card-hover: 0 8px 0 #eec8d3, 0 16px 30px rgba(230, 103, 137, 0.16);
+  --shadow-pill: 0 3px 0 rgba(74, 59, 54, 0.08);
+  --radius-xl: 28px;
+  --radius-lg: 22px;
+  --radius-md: 16px;
+  --radius-pill: 999px;
 }
 
 *,
@@ -26,12 +49,147 @@ body {
   box-sizing: border-box;
 }
 
+html {
+  font-size: 17px;
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: "Nunito", "Quicksand", "Be Vietnam Pro", ui-rounded, "Hiragino Maru Gothic ProN", system-ui, -apple-system, "Segoe UI", sans-serif;
+  background-color: var(--bg-cream);
+  background-image:
+    radial-gradient(var(--bg-dot) 1.5px, transparent 1.5px),
+    radial-gradient(rgba(255, 183, 197, 0.25) 1.5px, transparent 1.5px);
+  background-size: 32px 32px;
+  background-position: 0 0, 16px 16px;
+  color: var(--ink);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
 a {
   color: inherit;
   text-decoration: none;
 }
 
-a:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+
+/* Cute shared utility classes */
+.cute-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 20px;
+  border-radius: var(--radius-pill);
+  border: 2px solid transparent;
+  font-weight: 800;
+  font-size: 0.94rem;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+.cute-btn:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+.cute-btn-primary {
+  background: var(--pink);
+  color: #fff;
+  border-color: #f47c9e;
+  box-shadow: 0 4px 0 #de5e81;
+}
+
+.cute-btn-primary:hover:not(:disabled) {
+  background: #ff7fa1;
+  transform: translateY(-1px);
+  box-shadow: 0 5px 0 #de5e81;
+}
+
+.cute-btn-blue {
+  background: var(--blue);
+  color: #fff;
+  border-color: #5eb5d8;
+  box-shadow: 0 4px 0 #3f93b5;
+}
+
+.cute-btn-blue:hover:not(:disabled) {
+  background: #67bfe2;
+  transform: translateY(-1px);
+  box-shadow: 0 5px 0 #3f93b5;
+}
+
+.cute-btn-soft {
+  background: #fff;
+  color: var(--ink);
+  border-color: var(--border-strong);
+  box-shadow: 0 3px 0 var(--border);
+}
+
+.cute-btn-soft:hover:not(:disabled) {
+  background: var(--pink-soft);
+  border-color: var(--pink);
+  transform: translateY(-1px);
+}
+
+.cute-btn-danger {
+  background: var(--danger);
+  color: #fff;
+  border-color: #dc5868;
+  box-shadow: 0 4px 0 #c64756;
+}
+
+.cute-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 0.78rem;
+  font-weight: 800;
+  border: 1.5px solid transparent;
+  white-space: nowrap;
+}
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes popIn {
+  0% { opacity: 0; transform: scale(0.95) translateY(8px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.animate-float {
+  animation: floatSlow 3.4s ease-in-out infinite;
+}
+
+.animate-pop {
+  animation: popIn 0.24s ease-out both;
 }
