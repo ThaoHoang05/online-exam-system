@@ -27,8 +27,10 @@ export type ExamQuestion = {
 
 export type StudentRoomAttempt = {
   attemptId: string;
+  startedAt: string;
   submittedAt: string;
   durationUsedMin: number;
+  answeredCount: number;
   correctCount: number;
   totalQuestions: number;
   score: number;
@@ -111,7 +113,7 @@ export const STUDENT_ROOMS: StudentRoom[] = [
     resultPolicy: "IMMEDIATE",
     passScore: 5.0,
     accent: "blue",
-    attempt: { attemptId: "att-mmt-01", submittedAt: "05/10/2026 · 08:18", durationUsedMin: 18, correctCount: 13, totalQuestions: 15, score: 8.67, passed: true, released: true },
+    attempt: { attemptId: "att-mmt-01", startedAt: "05/10/2026 · 08:00", submittedAt: "05/10/2026 · 08:18", durationUsedMin: 18, answeredCount: 14, correctCount: 13, totalQuestions: 15, score: 8.67, passed: true, released: true },
   },
   {
     id: "room-lpm-01",
@@ -130,7 +132,7 @@ export const STUDENT_ROOMS: StudentRoom[] = [
     resultPolicy: "IMMEDIATE",
     passScore: 5.0,
     accent: "pink",
-    attempt: { attemptId: "att-lpm-01", submittedAt: "12/10/2026 · 14:12", durationUsedMin: 12, correctCount: 9, totalQuestions: 10, score: 9.0, passed: true, released: true },
+    attempt: { attemptId: "att-lpm-01", startedAt: "12/10/2026 · 14:00", submittedAt: "12/10/2026 · 14:12", durationUsedMin: 12, answeredCount: 10, correctCount: 9, totalQuestions: 10, score: 9.0, passed: true, released: false },
   },
   {
     id: "room-hdh-01",
@@ -167,7 +169,7 @@ export const STUDENT_ROOMS: StudentRoom[] = [
     resultPolicy: "IMMEDIATE",
     passScore: 5.0,
     accent: "mint",
-    attempt: { attemptId: "att-csdl-01", submittedAt: "25/10/2026 · 15:24", durationUsedMin: 24, correctCount: 16, totalQuestions: 20, score: 8.0, passed: true, released: true },
+    attempt: { attemptId: "att-csdl-01", startedAt: "25/10/2026 · 15:00", submittedAt: "25/10/2026 · 15:24", durationUsedMin: 24, answeredCount: 19, correctCount: 16, totalQuestions: 20, score: 8.0, passed: true, released: true },
   },
   {
     id: "room-attt-01",
@@ -204,7 +206,7 @@ export const STUDENT_ROOMS: StudentRoom[] = [
     resultPolicy: "IMMEDIATE",
     passScore: 5.0,
     accent: "blue",
-    attempt: { attemptId: "att-mmt-02", submittedAt: "09/11/2026 · 10:31", durationUsedMin: 31, correctCount: 22, totalQuestions: 25, score: 8.8, passed: true, released: true },
+    attempt: { attemptId: "att-mmt-02", startedAt: "09/11/2026 · 10:00", submittedAt: "09/11/2026 · 10:31", durationUsedMin: 31, answeredCount: 25, correctCount: 22, totalQuestions: 25, score: 8.8, passed: true, released: true },
   },
   {
     id: "room-lpm-02",
@@ -223,7 +225,7 @@ export const STUDENT_ROOMS: StudentRoom[] = [
     resultPolicy: "IMMEDIATE",
     passScore: 5.0,
     accent: "pink",
-    attempt: { attemptId: "att-lpm-02", submittedAt: "16/11/2026 · 13:47", durationUsedMin: 17, correctCount: 12, totalQuestions: 15, score: 8.0, passed: true, released: true },
+    attempt: { attemptId: "att-lpm-02", startedAt: "16/11/2026 · 13:30", submittedAt: "16/11/2026 · 13:47", durationUsedMin: 17, answeredCount: 14, correctCount: 12, totalQuestions: 15, score: 8.0, passed: true, released: true },
   },
   {
     id: "room-hdh-02",
@@ -260,7 +262,7 @@ export const STUDENT_ROOMS: StudentRoom[] = [
     resultPolicy: "IMMEDIATE",
     passScore: 5.0,
     accent: "mint",
-    attempt: { attemptId: "att-csdl-02", submittedAt: "30/11/2026 · 14:29", durationUsedMin: 29, correctCount: 17, totalQuestions: 20, score: 8.5, passed: true, released: true },
+    attempt: { attemptId: "att-csdl-02", startedAt: "30/11/2026 · 14:00", submittedAt: "30/11/2026 · 14:29", durationUsedMin: 29, answeredCount: 20, correctCount: 17, totalQuestions: 20, score: 8.5, passed: true, released: true },
   },
   {
     id: "room-attt-02",
@@ -333,7 +335,7 @@ export const STUDENT_ROOMS: StudentRoom[] = [
     resultPolicy: "IMMEDIATE",
     passScore: 5.0,
     accent: "mint",
-    attempt: { attemptId: "att-csdl-03", submittedAt: "20/12/2026 · 10:22", durationUsedMin: 22, correctCount: 18, totalQuestions: 20, score: 9.0, passed: true, released: true },
+    attempt: { attemptId: "att-csdl-03", startedAt: "20/12/2026 · 10:00", submittedAt: "20/12/2026 · 10:22", durationUsedMin: 22, answeredCount: 20, correctCount: 18, totalQuestions: 20, score: 9.0, passed: true, released: true },
   },
   {
     id: "room-mmt-th",

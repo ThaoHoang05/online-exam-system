@@ -56,13 +56,7 @@ export function ChiiHeader() {
             className={`${styles.tab} ${isRooms ? styles.tabActive : ""}`}
             aria-current={isRooms ? "page" : undefined}
           >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M13 4h3a2 2 0 0 1 2 2v14" />
-              <path d="M2 20h20" />
-              <path d="M6 20V6a2 2 0 0 1 2-2h5v16" />
-              <circle cx="10.5" cy="12" r="0.8" fill="currentColor" />
-            </svg>
-            <span>Phòng thi</span>
+            Phòng thi
           </Link>
 
           <Link
@@ -70,10 +64,7 @@ export function ChiiHeader() {
             className={`${styles.tab} ${isPractice ? styles.tabActiveBlue : ""}`}
             aria-current={isPractice ? "page" : undefined}
           >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
-            </svg>
-            <span>Luyện tập</span>
+            Luyện tập
           </Link>
         </nav>
 
