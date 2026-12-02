@@ -1,105 +1,157 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/socket.h>
-#include <arpa/inet.h>
 #include <string.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <poll.h>
+#include <sys/socket.h>
+#include <arpa/inet.h>
 #include "stream.h"
+#include "conn.h"
 
 #define MAX_CLIENT 50
-#define MAX 1024
 
+/* fds[0] là socket nghe; fds[1..MAX_CLIENT] là client. clientConn[i] đi cùng fds[i]. */
 struct pollfd fds[MAX_CLIENT + 1];
-struct StreamBuffer streams[MAX_CLIENT+1];
+struct Conn *clientConn[MAX_CLIENT + 1];
 
-int processMessage(struct pollfd *p, char *msg){
-    char serverMsg[64];
-    strcpy(serverMsg, "Server da nhan duoc tin\n");
-    printf("[%ld] Client Message: %s\n", p-fds, msg);
-    if(strcmp(msg,"Exit") == 0){
-        strcpy(serverMsg, "Bye!\n");
-        send(p->fd, serverMsg, strlen(serverMsg)+1, 0);
-        printf("Client [%ld] exited!\n", p-fds);
-        close(p->fd);
-        p->fd = -1;
-        return 1;
-    }
-
-    send(p->fd, serverMsg, strlen(serverMsg)+1, 0);
-    return 0;
+/** Giải phóng kết nối ở ô i và trả ô về trạng thái trống. Chỉ gọi ở cuối vòng lặp. */
+static void connClose(int i){
+    connFree(clientConn[i]);          /* close(fd) đúng một lần ở đây */
+    clientConn[i] = NULL;
+    fds[i].fd = -1;
+    fds[i].events = 0;
+    fds[i].revents = 0;
 }
 
-void handleClient(struct pollfd *p, struct StreamBuffer *stream){
-    // Received a msg from client
-    size_t space = STREAM_BUF_SIZE - stream->len;
-    ssize_t bytes = recv(p->fd,stream->data + stream->len, space, 0);
-    if(bytes < 0){
-        perror("recv");
-        close(p->fd);
-        p->fd = -1;
-        return;
-    }
-    if(bytes == 0){
-        printf("[%ld] Client is disconnected\n", p - fds);
-        close(p->fd);
-        p->fd = -1;
+/** Xử lý một thông điệp hoàn chỉnh của client ở ô i. Mọi phản hồi đi qua connSend. */
+static void processMessage(int i, const char *msg){
+    struct Conn *c = clientConn[i];
+    printf("[%d] Client Message: %s\n", i, msg);
+
+    if(strcmp(msg, "Exit") == 0){
+        const char *bye = "Bye!\n";
+        connSend(c, bye, strlen(bye) + 1);
+        if(c->closing == CONN_OPEN) c->closing = CONN_CLOSE_AFTER_FLUSH;
+        printf("Client [%d] exited!\n", i);
         return;
     }
 
-    // printf message
-    stream->len += bytes;
+    const char *ok = "Server da nhan duoc tin\n";
+    connSend(c, ok, strlen(ok) + 1);
+}
+
+/**
+ * Socket non-blocking: đọc lặp đến EAGAIN. Sau mỗi lần đọc, cắt hết các
+ * thông điệp hoàn chỉnh; phần dở giữ lại trong c->in cho lần sau.
+ */
+static void handleRead(int i){
+    struct Conn *c = clientConn[i];
     char msg[STREAM_BUF_SIZE];
-    while (1) {
-        int r = streamNextMessage(stream, msg, sizeof(msg));
-        if (r == 0) break;                     // hết tin đủ, chờ lần poll sau
-        if (r == -1) {                         // tin quá dài
-            printf("[%ld] Message too long\n", p - fds);
-            close(p->fd); p->fd = -1;
+
+    for(;;){
+        size_t space = STREAM_BUF_SIZE - c->in.len;
+        ssize_t bytes = recv(c->fd, c->in.data + c->in.len, space, 0);
+
+        if(bytes == 0){
+            printf("[%d] Client is disconnected\n", i);
+            c->closing = CONN_CLOSE_NOW;
             return;
         }
-        if (processMessage(p, msg) == 1) return;   // client đã bị đóng (Exit)
+        if(bytes < 0){
+            if(errno == EINTR) continue;                          /* bị tín hiệu ngắt: đọc lại */
+            if(errno == EAGAIN || errno == EWOULDBLOCK) return;   /* đã đọc hết, chờ poll báo tiếp */
+            perror("recv");
+            c->closing = CONN_CLOSE_NOW;
+            return;
+        }
+
+        c->in.len += bytes;
+        for(;;){
+            int r = streamNextMessage(&c->in, msg, sizeof(msg));
+            if(r == 0) break;                   /* chưa đủ một thông điệp */
+            if(r == -1){                        /* đầy bộ đệm mà chưa thấy '\0' */
+                printf("[%d] Message too long\n", i);
+                c->closing = CONN_CLOSE_NOW;
+                return;
+            }
+            processMessage(i, msg);
+            if(c->closing != CONN_OPEN) return; /* Exit hoặc lỗi gửi: bỏ phần còn lại */
+        }
+    }
+}
+
+/** Socket nghe non-blocking: accept lặp đến EAGAIN, xếp mỗi client vào một ô trống. */
+static void acceptClients(int sockFd){
+    for(;;){
+        struct sockaddr_in clientAddress;
+        socklen_t clientLen = sizeof(clientAddress);
+        int connFd = accept(sockFd, (struct sockaddr *)&clientAddress, &clientLen);
+        if(connFd < 0){
+            if(errno == EINTR || errno == ECONNABORTED) continue;
+            if(errno == EAGAIN || errno == EWOULDBLOCK) return;
+            perror("accept");
+            return;
+        }
+
+        int slot = 0;
+        for(int i = 1; i <= MAX_CLIENT; i++){
+            if(clientConn[i] == NULL){ slot = i; break; }
+        }
+        if(slot == 0){
+            printf("SERVER is full\n");
+            close(connFd);
+            continue;
+        }
+
+        struct Conn *c = connNew(connFd);
+        if(c == NULL){
+            close(connFd);
+            continue;
+        }
+        clientConn[slot] = c;
+        fds[slot].fd = connFd;
+        fds[slot].events = POLLIN;
+        fds[slot].revents = 0;
+
+        char ip[INET_ADDRSTRLEN];
+        inet_ntop(AF_INET, &clientAddress.sin_addr, ip, sizeof(ip));
+        printf("New Client in [%d] %s:%d\n", slot, ip, ntohs(clientAddress.sin_port));
     }
 }
 
 int main(int argc, char *argv[]){
     int sockFd;
-    struct sockaddr_in serverAddress, clientAddress;
-    socklen_t serverLen, clientLen;
-
-    /**
-     * CHECK CONDITION
-     *  check argument
-     *  check port
-     */
+    struct sockaddr_in serverAddress;
 
     if(argc != 2){
         fprintf(stderr, "ERROR: The number of input arguments is incorrect.\nTrue form: ./server [PORT]\n");
         return -1;
     }
     int port = atoi(argv[1]);
-    if(port <=0 || port > 65535){
+    if(port <= 0 || port > 65535){
         fprintf(stderr, "ERROR: Port number should be in range of (0, 65535]\n");
         return -1;
     }
+
     /*-- Create server socket --*/
-    sockFd = socket(AF_INET,SOCK_STREAM, 0);
+    sockFd = socket(AF_INET, SOCK_STREAM, 0);
     if(sockFd < 0){
-        fprintf(stderr, "ERROR: Failed to create socket\n");
+        perror("socket");
         return -1;
     }
 
     /*-- Setting socket option --*/
     int opt = 1;
-    setsockopt(sockFd,SOL_SOCKET,SO_REUSEADDR, &opt, sizeof(opt));
+    setsockopt(sockFd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 
     /*-- Binding --*/
-    serverLen = sizeof(serverAddress);
-    memset(&serverAddress,0,serverLen);
+    memset(&serverAddress, 0, sizeof(serverAddress));
     serverAddress.sin_family = AF_INET;
     serverAddress.sin_port = htons(port);
     serverAddress.sin_addr.s_addr = htonl(INADDR_ANY);
-    if(bind(sockFd,(struct sockaddr *) &serverAddress, serverLen) < 0){
+    if(bind(sockFd, (struct sockaddr *)&serverAddress, sizeof(serverAddress)) < 0){
         perror("bind");
         return -1;
     }
@@ -110,61 +162,72 @@ int main(int argc, char *argv[]){
         return -1;
     }
 
-    /*--  accept -> handle request from client --*/
-    // Initial client poll fd array
-    for(int i = 0; i < MAX_CLIENT + 1; i++){
+    /* Socket nghe cũng non-blocking để accept lặp đến EAGAIN không bị treo */
+    int flags = fcntl(sockFd, F_GETFL, 0);
+    fcntl(sockFd, F_SETFL, flags | O_NONBLOCK);
+
+    /*-- Init poll array --*/
+    for(int i = 0; i <= MAX_CLIENT; i++){
         fds[i].fd = -1;
         fds[i].events = 0;
         fds[i].revents = 0;
+        clientConn[i] = NULL;
     }
-    // set fds[0] to sockfd
-        fds[0].fd = sockFd;
-        fds[0].events = POLLIN;
+    fds[0].fd = sockFd;
+    fds[0].events = POLLIN;
 
-    // memset client
-    clientLen = sizeof(clientAddress);
-    memset(&clientAddress, 0, clientLen);
+    printf("SERVER is listening on %d\n", port);
 
     while(1){
-        int ready = poll(fds,MAX_CLIENT+1, -1); // wait infinite time (-1)
+        /* Chỉ theo dõi POLLOUT khi hàng đợi ghi còn dữ liệu, nếu không poll báo liên tục */
+        for(int i = 1; i <= MAX_CLIENT; i++){
+            if(clientConn[i] == NULL) continue;
+            fds[i].events = POLLIN;
+            if(clientConn[i]->outLen > 0) fds[i].events |= POLLOUT;
+        }
+
+        int ready = poll(fds, MAX_CLIENT + 1, -1);   /* wait infinite time (-1) */
         if(ready < 0){
+            if(errno == EINTR) continue;
             perror("poll");
             break;
         }
+
         if(fds[0].revents & POLLIN){
-            int connFd = accept(sockFd, (struct sockaddr *)&clientAddress, &clientLen);
-            int isFull = 1;
-            if(connFd < 0){
-                perror("accept");
+            acceptClients(sockFd);
+        }
+
+        for(int i = 1; i <= MAX_CLIENT; i++){
+            struct Conn *c = clientConn[i];
+            short re = fds[i].revents;
+            if(c == NULL || re == 0) continue;
+
+            if(re & POLLNVAL){
+                c->closing = CONN_CLOSE_NOW;
                 continue;
             }
-            for(int i= 1; i < MAX_CLIENT +1; i++){
-                if(fds[i].fd == -1){
-                    fds[i].fd = connFd;
-                    fds[i].events = POLLIN;
-                    streamInit(&streams[i]);
-                    printf("New Client in [%d]\n", i);
-                    isFull = 0;
-                    break;
-                }
+            if(re & POLLOUT){
+                if(connFlush(c) < 0) c->closing = CONN_CLOSE_NOW;
             }
-            if(isFull){
-                printf("SERVER is full\n");
-                close(connFd);
+            if(c->closing == CONN_OPEN && (re & (POLLIN | POLLERR | POLLHUP))){
+                handleRead(i);
             }
         }
 
-        for(int i = 1; i < MAX_CLIENT; i++){
-            if(fds[i].fd == -1) continue;
-            if(fds[i].revents & (POLLIN | POLLERR | POLLHUP)){
-                handleClient(&fds[i], &streams[i]);
+        /* Cuối vòng: mới thật sự đóng và giải phóng các kết nối đã đánh dấu */
+        for(int i = 1; i <= MAX_CLIENT; i++){
+            struct Conn *c = clientConn[i];
+            if(c == NULL) continue;
+            if(c->closing == CONN_CLOSE_NOW ||
+               (c->closing == CONN_CLOSE_AFTER_FLUSH && c->outLen == 0)){
+                connClose(i);
             }
         }
     }
 
-    // clear fds
-    for(int i = 0; i < MAX_CLIENT + 1; i++)fds[i].fd = -1;
+    for(int i = 1; i <= MAX_CLIENT; i++){
+        if(clientConn[i] != NULL) connClose(i);
+    }
     close(sockFd);
-
     return 0;
 }
