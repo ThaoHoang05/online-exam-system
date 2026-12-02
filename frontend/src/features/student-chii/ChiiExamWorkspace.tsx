@@ -3,19 +3,16 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChiiBear, HachiCat } from "@/components/mascot/ChiikawaMascots";
-import {
-  LEVEL_LABELS,
-  PRACTICE_SUBJECTS,
-  SAMPLE_EXAM_QUESTIONS,
-  STUDENT_ROOMS,
-  type DifficultyLevel,
-} from "./data";
+import { PRACTICE_SUBJECTS, SAMPLE_EXAM_QUESTIONS, STUDENT_ROOMS } from "./data";
 import styles from "./chii-exam.module.css";
 
-type SaveState = "idle" | "saving" | "saved" | "queued";
+type SaveState = "idle" | "saving" | "saved";
 
 type AnswerRecord = {
-  value: string;
+  /** Committed value sent/saved when clicking "Lưu đáp án" */
+  savedValue: string;
+  /** Current selection in UI before pressing Save */
+  draftValue: string;
   flagged: boolean;
   seq: number;
   saveState: SaveState;
@@ -40,7 +37,6 @@ export function ChiiExamWorkspace({
 
   const room = mode === "exam" ? STUDENT_ROOMS.find((r) => r.id === targetId) : undefined;
   const subjectId = searchParams.get("subject") ?? "subj-lpm";
-  const levelParam = (searchParams.get("level") ?? "ALL") as DifficultyLevel | "ALL";
   const countParam = Number(searchParams.get("count") ?? "5");
   const practiceSubject = PRACTICE_SUBJECTS.find((s) => s.id === subjectId) ?? PRACTICE_SUBJECTS[0];
 
@@ -50,14 +46,11 @@ export function ChiiExamWorkspace({
   }, [mode, countParam]);
 
   const title = mode === "exam" ? (room?.name ?? "Phòng thi trực tuyến") : `Luyện tập: ${practiceSubject.name}`;
-  const subtitle =
-    mode === "exam"
-      ? `${room?.code ?? "EXAM"} · ${room?.subject ?? "Lập trình mạng"}`
-      : `Mức độ: ${LEVEL_LABELS[levelParam]} · ${questions.length} câu`;
 
-  // Monotonic countdown clock inspired by FR-10/FR-12 (performance.now())
+  // Track real wall-clock start time for submitted result summary
   const durationSec = mode === "exam" ? (room?.durationMin ?? 30) * 60 : 15 * 60;
   const startMonoRef = useRef<number | null>(null);
+  const startWallRef = useRef<number>(0);
   const [remainingSec, setRemainingSec] = useState(durationSec);
 
   const [index, setIndex] = useState(0);
@@ -67,7 +60,19 @@ export function ChiiExamWorkspace({
   const timersRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
+    const syncOnline = () => setOnline(navigator.onLine);
+    syncOnline();
+    window.addEventListener("online", syncOnline);
+    window.addEventListener("offline", syncOnline);
+    return () => {
+      window.removeEventListener("online", syncOnline);
+      window.removeEventListener("offline", syncOnline);
+    };
+  }, []);
+
+  useEffect(() => {
     startMonoRef.current = performance.now();
+    startWallRef.current = Date.now();
     const id = window.setInterval(() => {
       if (startMonoRef.current === null) return;
       const elapsed = (performance.now() - startMonoRef.current) / 1000;
@@ -85,26 +90,57 @@ export function ChiiExamWorkspace({
   }, []);
 
   const current = questions[index];
-  const currentAns = answers[current.id] ?? { value: "", flagged: false, seq: 0, saveState: "idle" as SaveState };
+  const currentAns: AnswerRecord = answers[current.id] ?? {
+    savedValue: "",
+    draftValue: "",
+    flagged: false,
+    seq: 0,
+    saveState: "idle",
+  };
 
-  const answeredCount = useMemo(
-    () => questions.filter((q) => Boolean(answers[q.id]?.value.trim())).length,
+  const hasUnsavedChange = currentAns.draftValue !== currentAns.savedValue;
+
+  const savedCount = useMemo(
+    () => questions.filter((q) => Boolean(answers[q.id]?.savedValue.trim())).length,
     [questions, answers]
   );
-  const unansweredCount = questions.length - answeredCount;
-  const queuedCount = useMemo(
-    () => Object.values(answers).filter((a) => a.saveState === "queued").length,
-    [answers]
-  );
+  const unansweredCount = questions.length - savedCount;
 
-  function persistAnswer(qid: string, nextValue: string, nextFlagged: boolean) {
+  function setDraft(qid: string, nextDraft: string) {
     setAnswers((prev) => {
-      const old = prev[qid] ?? { value: "", flagged: false, seq: 0, saveState: "idle" as SaveState };
-      const nextSeq = old.seq + 1;
-      const state: SaveState = online ? "saving" : "queued";
+      const old = prev[qid] ?? { savedValue: "", draftValue: "", flagged: false, seq: 0, saveState: "idle" as SaveState };
       return {
         ...prev,
-        [qid]: { value: nextValue, flagged: nextFlagged, seq: nextSeq, saveState: state },
+        [qid]: { ...old, draftValue: nextDraft },
+      };
+    });
+  }
+
+  function toggleFlag(qid: string) {
+    setAnswers((prev) => {
+      const old = prev[qid] ?? { savedValue: "", draftValue: "", flagged: false, seq: 0, saveState: "idle" as SaveState };
+      return {
+        ...prev,
+        [qid]: { ...old, flagged: !old.flagged },
+      };
+    });
+  }
+
+  function handleSaveCurrent() {
+    const qid = current.id;
+    const valueToSave = currentAns.draftValue;
+
+    setAnswers((prev) => {
+      const old = prev[qid] ?? { savedValue: "", draftValue: valueToSave, flagged: false, seq: 0, saveState: "idle" as SaveState };
+      return {
+        ...prev,
+        [qid]: {
+          ...old,
+          savedValue: valueToSave,
+          draftValue: valueToSave,
+          seq: old.seq + 1,
+          saveState: "saving",
+        },
       };
     });
 
@@ -112,105 +148,104 @@ export function ChiiExamWorkspace({
       window.clearTimeout(timersRef.current[qid]);
     }
 
-    if (online) {
-      // Simulate fast server ACK (< 200 ms)
-      timersRef.current[qid] = window.setTimeout(() => {
-        setAnswers((prev) => {
-          const rec = prev[qid];
-          if (!rec) return prev;
-          return { ...prev, [qid]: { ...rec, saveState: "saved" } };
-        });
-      }, 180);
-    }
+    timersRef.current[qid] = window.setTimeout(() => {
+      setAnswers((prev) => {
+        const rec = prev[qid];
+        if (!rec) return prev;
+        return { ...prev, [qid]: { ...rec, saveState: "saved" } };
+      });
+    }, 180);
   }
 
-  function toggleConnection() {
-    const nextOnline = !online;
-    setOnline(nextOnline);
-    if (nextOnline) {
-      // Simulate outbox flush once back online
-      window.setTimeout(() => {
-        setAnswers((prev) => {
-          const next = { ...prev };
-          for (const key of Object.keys(next)) {
-            if (next[key].saveState === "queued") {
-              next[key] = { ...next[key], saveState: "saved" };
-            }
-          }
-          return next;
-        });
-      }, 300);
-    }
+  function formatViStamp(ms: number) {
+    const d = new Date(ms);
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const yyyy = d.getFullYear();
+    const hh = String(d.getHours()).padStart(2, "0");
+    const min = String(d.getMinutes()).padStart(2, "0");
+    return `${dd}/${mm}/${yyyy} · ${hh}:${min}`;
   }
 
   function handleSubmit() {
+    const endWall = Date.now();
+    const startWall = startWallRef.current || endWall;
+    const savedMap = Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, v.savedValue]));
+
+    let answeredCount = 0;
+    let correctCount = 0;
+    for (const q of questions) {
+      const val = (savedMap[q.id] ?? "").trim();
+      if (val !== "") {
+        answeredCount++;
+        if (q.kind === "choice" && val === q.correctOptionId) correctCount++;
+        if (q.kind === "number" && Number(val) === q.correctNumber) correctCount++;
+      }
+    }
+    const score = questions.length > 0 ? Math.round((correctCount / questions.length) * 1000) / 100 : 0;
+    const durationUsedMin = Math.max(1, Math.round((endWall - startWall) / 60000));
+
     const payload = {
       mode,
       title,
-      submittedAt: new Date().toLocaleString("vi-VN"),
-      answers: Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, v.value])),
+      submittedAt: formatViStamp(endWall),
+      answers: savedMap,
       questionIds: questions.map((q) => q.id),
     };
+
     try {
       sessionStorage.setItem(`chii-result-${targetId}`, JSON.stringify(payload));
+      if (mode === "exam") {
+        sessionStorage.setItem(
+          `chii-attempt-${targetId}`,
+          JSON.stringify({
+            attemptId: targetId,
+            startedAt: formatViStamp(startWall),
+            submittedAt: formatViStamp(endWall),
+            durationUsedMin,
+            answeredCount,
+            correctCount,
+            totalQuestions: questions.length,
+            score,
+            passed: score >= (room?.passScore ?? 5.0),
+            released: room?.resultPolicy === "IMMEDIATE",
+          })
+        );
+      }
     } catch {
       // ignore storage errors
     }
+
     if (mode === "exam") {
-      router.push(`/student/exams/${targetId}/result`);
+      router.push(`/student/rooms/${targetId}?tab=result`);
     } else {
       router.push(`/student/practice/${targetId}/result`);
     }
   }
 
-  const saveLabel =
-    currentAns.saveState === "saving"
+  const saveLabel = hasUnsavedChange
+    ? "Chưa lưu đáp án"
+    : currentAns.saveState === "saving"
       ? "Đang lưu..."
-      : currentAns.saveState === "saved"
-        ? `Đã lưu · seq #${currentAns.seq}`
-        : currentAns.saveState === "queued"
-          ? "Lưu tạm trên máy"
-          : "Chưa có thay đổi";
+      : currentAns.savedValue.trim()
+        ? "Đã lưu"
+        : "Chưa làm";
 
-  const saveClass =
-    currentAns.saveState === "saving"
+  const saveClass = hasUnsavedChange
+    ? styles.saveUnsaved
+    : currentAns.saveState === "saving"
       ? styles.saveSaving
-      : currentAns.saveState === "saved"
+      : currentAns.savedValue.trim()
         ? styles.saveSaved
-        : currentAns.saveState === "queued"
-          ? styles.saveQueued
-          : styles.saveIdle;
+        : styles.saveIdle;
 
   return (
     <div className={styles.shell}>
       <header className={styles.topbar}>
         <div className={styles.topbarInner}>
-          <div className={styles.titleGroup}>
-            <button
-              type="button"
-              className="cute-btn cute-btn-soft"
-              style={{ padding: "6px 12px", fontSize: "0.84rem" }}
-              onClick={() => router.push(mode === "exam" ? "/student/rooms" : "/student/practice")}
-            >
-              ← Thoát
-            </button>
-            <div style={{ minWidth: 0 }}>
-              <h1 className={styles.examTitle}>{title}</h1>
-              <p className={styles.examSub}>{subtitle}</p>
-            </div>
-          </div>
+          <h1 className={styles.examTitle}>{title}</h1>
 
           <div className={styles.statusGroup}>
-            <button
-              type="button"
-              onClick={toggleConnection}
-              className={`${styles.connPill} ${online ? "" : styles.connOffline}`}
-              title="Nhấn để thử mô phỏng mất mạng / có mạng lại"
-            >
-              <span className={styles.connDot} />
-              {online ? "Đã kết nối" : "Mất kết nối"}
-            </button>
-
             <div className={`${styles.timerPill} ${remainingSec < 300 ? styles.timerUrgent : ""}`} aria-live="polite">
               <span>⏱</span>
               <span>{formatClock(remainingSec)}</span>
@@ -226,28 +261,17 @@ export function ChiiExamWorkspace({
       {!online && (
         <div className={styles.offlineBanner} role="alert">
           <span>
-            Mất kết nối mạng — bài thi <strong>không bị nộp sớm</strong>. Mọi thay đổi ({queuedCount} câu) đang lưu tạm trên máy và sẽ gửi lại khi có mạng.
+            Mất kết nối mạng — bài thi <strong>không bị nộp sớm</strong>. Vui lòng kiểm tra lại đường truyền.
           </span>
-          <button type="button" className="cute-btn cute-btn-soft" style={{ padding: "6px 12px", fontSize: "0.8rem" }} onClick={toggleConnection}>
-            Mô phỏng có mạng lại
-          </button>
         </div>
       )}
 
       <div className={styles.layout}>
         <section className={`${styles.questionCard} animate-pop`} key={current.id}>
           <div className={styles.qHeader}>
-            <div className={styles.qMeta}>
-              <span className="cute-badge" style={{ background: "var(--pink-soft)", color: "var(--pink-dark)", borderColor: "#f7c7d5" }}>
-                Câu {index + 1} / {questions.length}
-              </span>
-              <span className="cute-badge" style={{ background: "var(--blue-soft)", color: "var(--blue-dark)", borderColor: "#bfe4f4" }}>
-                {current.topic}
-              </span>
-              <span className="cute-badge" style={{ background: "var(--bg-cream)", color: "var(--ink-muted)", borderColor: "var(--border)" }}>
-                {LEVEL_LABELS[current.level]}
-              </span>
-            </div>
+            <span className={styles.qBadge}>
+              Câu {index + 1} / {questions.length}
+            </span>
 
             <span className={`${styles.saveState} ${saveClass}`}>{saveLabel}</span>
           </div>
@@ -284,14 +308,14 @@ export function ChiiExamWorkspace({
           {current.kind === "choice" && current.options ? (
             <div className={styles.options} role="radiogroup" aria-label={`Phương án câu ${index + 1}`}>
               {current.options.map((opt) => {
-                const selected = currentAns.value === opt.id;
+                const selected = currentAns.draftValue === opt.id;
                 return (
                   <button
                     key={opt.id}
                     type="button"
                     role="radio"
                     aria-checked={selected}
-                    onClick={() => persistAnswer(current.id, opt.id, currentAns.flagged)}
+                    onClick={() => setDraft(current.id, opt.id)}
                     className={`${styles.option} ${selected ? styles.optionSelected : ""}`}
                   >
                     <span className={styles.optionKey}>{opt.label}</span>
@@ -313,13 +337,13 @@ export function ChiiExamWorkspace({
               <input
                 type="number"
                 inputMode="decimal"
-                value={currentAns.value}
-                onChange={(e) => persistAnswer(current.id, e.target.value, currentAns.flagged)}
+                value={currentAns.draftValue}
+                onChange={(e) => setDraft(current.id, e.target.value)}
                 placeholder="Nhập đáp án số..."
                 className={styles.numberInput}
               />
               {current.unit && (
-                <span style={{ fontWeight: 800, color: "var(--ink-muted)" }}>{current.unit}</span>
+                <span style={{ fontWeight: 700, fontSize: "1.05rem", color: "var(--ink)" }}>{current.unit}</span>
               )}
             </div>
           )}
@@ -327,13 +351,22 @@ export function ChiiExamWorkspace({
           <div className={styles.qFooter}>
             <button
               type="button"
-              onClick={() => persistAnswer(current.id, currentAns.value, !currentAns.flagged)}
+              onClick={() => toggleFlag(current.id)}
               className={`${styles.flagBtn} ${currentAns.flagged ? styles.flagBtnActive : ""}`}
             >
               {currentAns.flagged ? "★ Đã đánh dấu" : "☆ Đánh dấu xem lại"}
             </button>
 
-            <div style={{ display: "flex", gap: 10 }}>
+            <button
+              type="button"
+              className="cute-btn cute-btn-blue"
+              onClick={handleSaveCurrent}
+              disabled={!hasUnsavedChange && currentAns.saveState === "saved"}
+            >
+              {currentAns.saveState === "saving" ? "Đang lưu..." : "Lưu đáp án"}
+            </button>
+
+            <div className={styles.navBtns}>
               <button
                 type="button"
                 className="cute-btn cute-btn-soft"
@@ -344,7 +377,7 @@ export function ChiiExamWorkspace({
               </button>
               <button
                 type="button"
-                className="cute-btn cute-btn-blue"
+                className="cute-btn cute-btn-soft"
                 disabled={index === questions.length - 1}
                 onClick={() => setIndex((i) => Math.min(questions.length - 1, i + 1))}
               >
@@ -354,22 +387,22 @@ export function ChiiExamWorkspace({
           </div>
         </section>
 
-        <aside className={styles.sidebar} aria-label="Lưới câu hỏi">
+        <aside className={styles.sidebar} aria-label="Danh sách câu hỏi">
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: "1rem", fontWeight: 900 }}>Danh sách câu</h2>
-              <p style={{ margin: "2px 0 0", fontSize: "0.8rem", fontWeight: 700, color: "var(--ink-muted)" }}>
-                Đã làm {answeredCount}/{questions.length} câu
+              <h2 style={{ margin: 0, fontSize: "1.14rem", fontWeight: 800 }}>Danh sách câu</h2>
+              <p style={{ margin: "2px 0 0", fontSize: "0.94rem", fontWeight: 600, color: "var(--ink-muted)" }}>
+                Đã lưu {savedCount}/{questions.length} câu
               </p>
             </div>
-            {mode === "exam" ? <ChiiBear size={44} mood="study" /> : <HachiCat size={44} />}
+            {mode === "exam" ? <ChiiBear size={48} mood="study" /> : <HachiCat size={48} />}
           </div>
 
           <div className={styles.paletteGrid}>
             {questions.map((q, qi) => {
               const rec = answers[q.id];
-              const isAnswered = Boolean(rec?.value.trim());
-              const isQueued = rec?.saveState === "queued";
+              const isSaved = Boolean(rec?.savedValue.trim());
+              const isFlagged = Boolean(rec?.flagged);
               return (
                 <button
                   key={q.id}
@@ -378,12 +411,11 @@ export function ChiiExamWorkspace({
                   className={[
                     styles.paletteBtn,
                     qi === index ? styles.paletteActive : "",
-                    isQueued ? styles.paletteQueued : isAnswered ? styles.paletteSaved : "",
+                    isFlagged ? styles.paletteFlagged : isSaved ? styles.paletteSaved : "",
                   ].join(" ")}
                   aria-label={`Đi tới câu ${qi + 1}`}
                 >
                   {qi + 1}
-                  {rec?.flagged && <span className={styles.paletteFlagDot} />}
                 </button>
               );
             })}
@@ -394,19 +426,12 @@ export function ChiiExamWorkspace({
               <span className={styles.legendDot} /> Chưa làm
             </span>
             <span className={styles.legendItem}>
-              <span className={styles.legendDot} style={{ background: "var(--mint-soft)", borderColor: "#7bd6ad" }} /> Đã lưu
+              <span className={styles.legendDot} style={{ background: "#2f96cc", borderColor: "#1e78a8" }} /> Đã lưu
             </span>
             <span className={styles.legendItem}>
-              <span className={styles.legendDot} style={{ background: "var(--yellow-soft)", borderColor: "#f3c84c" }} /> Lưu tạm
-            </span>
-            <span className={styles.legendItem}>
-              <span className={styles.legendDot} style={{ background: "var(--pink)", borderColor: "var(--pink-dark)", borderRadius: "50%" }} /> Đánh dấu
+              <span className={styles.legendDot} style={{ background: "var(--yellow-soft)", borderColor: "#f0be38" }} /> Đánh dấu
             </span>
           </div>
-
-          <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--ink-muted)", fontWeight: 700, lineHeight: 1.45 }}>
-            Đáp án được tự động lưu ngay khi bạn chọn. Đồng hồ đếm ngược đồng bộ theo server bằng <code>performance.now()</code>.
-          </p>
         </aside>
       </div>
 
@@ -420,12 +445,12 @@ export function ChiiExamWorkspace({
           }}
         >
           <div className={`${styles.modal} animate-pop`}>
-            <ChiiBear size={76} mood={unansweredCount > 0 ? "worried" : "cheer"} />
-            <h2 style={{ margin: 0, fontSize: "1.35rem", fontWeight: 900 }}>Xác nhận nộp bài?</h2>
-            <p style={{ margin: 0, color: "var(--ink-muted)", fontWeight: 700, fontSize: "0.94rem" }}>
+            <ChiiBear size={78} mood={unansweredCount > 0 ? "worried" : "cheer"} />
+            <h2 style={{ margin: 0, fontSize: "1.4rem", fontWeight: 800 }}>Xác nhận nộp bài?</h2>
+            <p style={{ margin: 0, color: "var(--ink)", fontWeight: 600, fontSize: "1.02rem" }}>
               {unansweredCount > 0
-                ? `Bạn còn ${unansweredCount} câu chưa trả lời. Sau khi nộp sẽ không thể sửa lại bài làm.`
-                : `Tuyệt vời! Bạn đã trả lời đủ ${questions.length}/${questions.length} câu.`}
+                ? `Bạn còn ${unansweredCount} câu chưa lưu đáp án. Sau khi nộp sẽ không thể sửa lại bài làm.`
+                : `Tuyệt vời! Bạn đã lưu đủ ${questions.length}/${questions.length} câu.`}
             </p>
             <div style={{ display: "flex", gap: 10, marginTop: 8, width: "100%", justifyContent: "center" }}>
               <button type="button" className="cute-btn cute-btn-soft" onClick={() => setConfirmOpen(false)}>

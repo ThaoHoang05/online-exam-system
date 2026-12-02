@@ -132,16 +132,16 @@ textarea:focus-visible {
 }
 
 .cute-btn-blue {
-  background: var(--blue);
+  background: #2f96cc;
   color: #fff;
-  border-color: #5eb5d8;
-  box-shadow: 0 4px 0 #3f93b5;
+  border-color: #1e78a8;
+  box-shadow: 0 4px 0 #165d84;
 }
 
 .cute-btn-blue:hover:not(:disabled) {
-  background: #67bfe2;
+  background: #2488bd;
   transform: translateY(-1px);
-  box-shadow: 0 5px 0 #3f93b5;
+  box-shadow: 0 5px 0 #165d84;
 }
 
 .cute-btn-soft {

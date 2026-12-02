@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
 import { ChiiBear, UsaBunny } from "@/components/mascot/ChiikawaMascots";
-import { ACCENT_STYLES, STUDENT_ROOMS } from "./data";
+import { ACCENT_STYLES, STUDENT_ROOMS, type StudentRoomAttempt } from "./data";
 import styles from "./chii-cards.module.css";
 
 type DetailTab = "exam" | "result";
@@ -34,9 +34,26 @@ function formatDurationDiff(startedAt: string, submittedAt: string, fallbackMin:
 
 export function RoomDetailView({ roomId }: { roomId: string }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const room = STUDENT_ROOMS.find((r) => r.id === roomId);
-  const [activeTab, setActiveTab] = useState<DetailTab>("exam");
+  const initialTab: DetailTab = searchParams.get("tab") === "result" ? "result" : "exam";
+  const [activeTab, setActiveTab] = useState<DetailTab>(initialTab);
+  const [submittedAttempt, setSubmittedAttempt] = useState<StudentRoomAttempt | null>(null);
   const [starting, setStarting] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(`chii-attempt-${roomId}`);
+      if (raw) {
+        setSubmittedAttempt(JSON.parse(raw) as StudentRoomAttempt);
+        if (searchParams.get("tab") === "result") {
+          setActiveTab("result");
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [roomId, searchParams]);
 
   if (!room) {
     return (
@@ -51,7 +68,8 @@ export function RoomDetailView({ roomId }: { roomId: string }) {
   }
 
   const accent = ACCENT_STYLES[room.accent];
-  const hasResult = Boolean(room.attempt);
+  const attempt = submittedAttempt ?? room.attempt;
+  const hasResult = Boolean(attempt);
   const canStart = room.status === "OPEN" && !hasResult;
 
   function handleStartExam() {
@@ -178,23 +196,23 @@ export function RoomDetailView({ roomId }: { roomId: string }) {
           </div>
         )}
 
-        {activeTab === "result" && room.attempt && (
+        {activeTab === "result" && attempt && (
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <div className={styles.resultPanel}>
               <div className={styles.resultGroup}>
                 <h2 className={styles.resultGroupTitle}>Thời gian làm bài</h2>
                 <div className={styles.resultRow}>
                   <span>Thời gian bắt đầu</span>
-                  <span className={styles.resultValue}>{room.attempt.startedAt}</span>
+                  <span className={styles.resultValue}>{attempt.startedAt}</span>
                 </div>
                 <div className={styles.resultRow}>
                   <span>Thời gian nộp bài</span>
-                  <span className={styles.resultValue}>{room.attempt.submittedAt}</span>
+                  <span className={styles.resultValue}>{attempt.submittedAt}</span>
                 </div>
                 <div className={styles.resultRow} style={{ paddingTop: 10, borderTop: "1.5px dashed var(--border-strong)" }}>
                   <span>Thời gian thi</span>
                   <span className={styles.resultValue} style={{ color: accent.text }}>
-                    {formatDurationDiff(room.attempt.startedAt, room.attempt.submittedAt, room.attempt.durationUsedMin)}
+                    {formatDurationDiff(attempt.startedAt, attempt.submittedAt, attempt.durationUsedMin)}
                   </span>
                 </div>
               </div>
@@ -206,14 +224,14 @@ export function RoomDetailView({ roomId }: { roomId: string }) {
                   <div className={styles.resultRow}>
                     <span>Số câu đã điền</span>
                     <span className={styles.resultValue}>
-                      {room.attempt.answeredCount} / {room.attempt.totalQuestions} câu
+                      {attempt.answeredCount} / {attempt.totalQuestions} câu
                     </span>
                   </div>
                   <div className={styles.resultBarTrack}>
                     <div
                       className={styles.resultBarFillBlue}
                       style={{
-                        width: `${Math.round((room.attempt.answeredCount / room.attempt.totalQuestions) * 100)}%`,
+                        width: `${Math.round((attempt.answeredCount / attempt.totalQuestions) * 100)}%`,
                       }}
                     />
                   </div>
@@ -223,14 +241,14 @@ export function RoomDetailView({ roomId }: { roomId: string }) {
                   <div className={styles.resultRow}>
                     <span>Số câu đúng</span>
                     <span className={styles.resultValue}>
-                      {room.attempt.correctCount} / {room.attempt.totalQuestions} câu
+                      {attempt.correctCount} / {attempt.totalQuestions} câu
                     </span>
                   </div>
                   <div className={styles.resultBarTrack}>
                     <div
                       className={styles.resultBarFillMint}
                       style={{
-                        width: `${Math.round((room.attempt.correctCount / room.attempt.totalQuestions) * 100)}%`,
+                        width: `${Math.round((attempt.correctCount / attempt.totalQuestions) * 100)}%`,
                       }}
                     />
                   </div>
@@ -241,25 +259,25 @@ export function RoomDetailView({ roomId }: { roomId: string }) {
             <section
               className={styles.joinBox}
               style={{
-                background: room.attempt.released ? "var(--blue-soft)" : "#f4efec",
-                borderColor: room.attempt.released ? "#b7e1f2" : "var(--border-strong)",
+                background: attempt.released ? "var(--blue-soft)" : "#f4efec",
+                borderColor: attempt.released ? "#b7e1f2" : "var(--border-strong)",
               }}
             >
               <div>
                 <div style={{ fontWeight: 800, fontSize: "1.12rem", color: "var(--ink)", marginBottom: 4 }}>
-                  {room.attempt.released
+                  {attempt.released
                     ? "Xem lại chi tiết bài làm"
                     : "Không được xem chi tiết bài làm"}
                 </div>
                 <div style={{ fontSize: "0.98rem", fontWeight: 600, color: "var(--ink)" }}>
-                  {room.attempt.released
+                  {attempt.released
                     ? "Giảng viên đã cho phép xem lại đáp án và lời giải của phòng thi này."
                     : "Giảng viên chưa cho phép xem lại chi tiết bài làm của phòng thi này."}
                 </div>
               </div>
 
-              {room.attempt.released ? (
-                <Link href={`/student/exams/${room.attempt.attemptId}/result`} className="cute-btn cute-btn-blue">
+              {attempt.released ? (
+                <Link href={`/student/exams/${attempt.attemptId}/result`} className="cute-btn cute-btn-blue">
                   Xem chi tiết bài làm →
                 </Link>
               ) : (
