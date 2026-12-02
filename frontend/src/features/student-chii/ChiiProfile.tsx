@@ -68,7 +68,7 @@ export function ChiiProfile({ security = false }: { security?: boolean }) {
               {security ? "Bảo mật & Tài khoản" : CURRENT_STUDENT.fullName}
             </h1>
             <p style={{ margin: "4px 0 0", color: "var(--ink-muted)", fontWeight: 700, fontSize: "0.92rem" }}>
-              {CURRENT_STUDENT.role} · MSSV: {CURRENT_STUDENT.studentCode} · Lớp {CURRENT_STUDENT.className}
+              {CURRENT_STUDENT.role} · MSSV: {CURRENT_STUDENT.studentCode}
             </p>
           </div>
         </div>

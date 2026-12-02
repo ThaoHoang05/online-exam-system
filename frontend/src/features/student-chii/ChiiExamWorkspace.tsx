@@ -3,7 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChiiBear, HachiCat } from "@/components/mascot/ChiikawaMascots";
-import { PRACTICE_SUBJECTS, SAMPLE_EXAM_QUESTIONS, STUDENT_ROOMS } from "./data";
+import { LEVEL_LABELS, PRACTICE_SUBJECTS, SAMPLE_EXAM_QUESTIONS, STUDENT_ROOMS } from "./data";
 import styles from "./chii-exam.module.css";
 
 type SaveState = "idle" | "saving" | "saved";
@@ -37,7 +37,8 @@ export function ChiiExamWorkspace({
 
   const room = mode === "exam" ? STUDENT_ROOMS.find((r) => r.id === targetId) : undefined;
   const subjectId = searchParams.get("subject") ?? "subj-lpm";
-  const countParam = Number(searchParams.get("count") ?? "5");
+  const topicTitle = searchParams.get("title");
+  const countParam = Number(searchParams.get("count") ?? "6");
   const practiceSubject = PRACTICE_SUBJECTS.find((s) => s.id === subjectId) ?? PRACTICE_SUBJECTS[0];
 
   const questions = useMemo(() => {
@@ -45,7 +46,10 @@ export function ChiiExamWorkspace({
     return SAMPLE_EXAM_QUESTIONS.slice(0, Math.min(Math.max(countParam, 3), SAMPLE_EXAM_QUESTIONS.length));
   }, [mode, countParam]);
 
-  const title = mode === "exam" ? (room?.name ?? "Phòng thi trực tuyến") : `Luyện tập: ${practiceSubject.name}`;
+  const title =
+    mode === "exam"
+      ? (room?.name ?? "Phòng thi trực tuyến")
+      : (topicTitle ?? `Luyện tập: ${practiceSubject.name}`);
 
   // Track real wall-clock start time for submitted result summary
   const durationSec = mode === "exam" ? (room?.durationMin ?? 30) * 60 : 15 * 60;
@@ -219,7 +223,7 @@ export function ChiiExamWorkspace({
     if (mode === "exam") {
       router.push(`/student/rooms/${targetId}?tab=result`);
     } else {
-      router.push(`/student/practice/${targetId}/result`);
+      router.push(`/student/practice/${targetId}/result?subject=${subjectId}`);
     }
   }
 
@@ -269,9 +273,40 @@ export function ChiiExamWorkspace({
       <div className={styles.layout}>
         <section className={`${styles.questionCard} animate-pop`} key={current.id}>
           <div className={styles.qHeader}>
-            <span className={styles.qBadge}>
-              Câu {index + 1} / {questions.length}
-            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span className={styles.qBadge}>
+                Câu {index + 1} / {questions.length}
+              </span>
+              {mode === "practice" && (
+                <span
+                  className="cute-badge"
+                  style={{
+                    fontSize: "0.9rem",
+                    padding: "5px 12px",
+                    background:
+                      current.level === "EASY"
+                        ? "var(--mint-soft)"
+                        : current.level === "MEDIUM"
+                          ? "var(--yellow-soft)"
+                          : "var(--danger-soft)",
+                    color:
+                      current.level === "EASY"
+                        ? "var(--mint-dark)"
+                        : current.level === "MEDIUM"
+                          ? "#7c5905"
+                          : "#b93b4b",
+                    borderColor:
+                      current.level === "EASY"
+                        ? "#9ee2c2"
+                        : current.level === "MEDIUM"
+                          ? "#f0be38"
+                          : "#f4b6be",
+                  }}
+                >
+                  {LEVEL_LABELS[current.level]}
+                </span>
+              )}
+            </div>
 
             <span className={`${styles.saveState} ${saveClass}`}>{saveLabel}</span>
           </div>
