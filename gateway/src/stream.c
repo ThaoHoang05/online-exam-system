@@ -2,8 +2,6 @@
 #include <string.h>
 #include "stream.h"
 
-/* Tài liệu từng hàm: xem stream.h */
-
 void streamInit(struct StreamBuffer *sb){
     sb->data = NULL;
     sb->len = 0;

@@ -9,14 +9,7 @@ static int passed = 0, failed = 0;
     else    { failed++; printf("  FAIL %s (dong %d)\n", name, __LINE__); } \
 } while(0)
 
-/**
- * @brief  Dựng một frame hoàn chỉnh vào buf.
- * @param  buf      [out] Vùng nhớ đủ FRAME_HEADER_SIZE + strlen(payload).
- * @param  type     Loại thông điệp.
- * @param  corrId   Mã tương quan.
- * @param  payload  Chuỗi payload.
- * @return Tổng số byte của frame.
- */
+/* Dựng một frame vào buf, trả về tổng số byte */
 static size_t build(unsigned char *buf, uint8_t type, uint32_t corrId, const char *payload){
     size_t n = strlen(payload);
     frameWriteHeader(buf, type, corrId, n);
@@ -24,10 +17,6 @@ static size_t build(unsigned char *buf, uint8_t type, uint32_t corrId, const cha
     return FRAME_HEADER_SIZE + n;
 }
 
-/**
- * @brief  Chạy các ca kiểm thử frameParse / frameWriteHeader.
- * @return 0 nếu mọi ca OK; 1 nếu có ca FAIL.
- */
 int main(void){
     unsigned char buf[512];
     struct Frame f;

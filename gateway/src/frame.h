@@ -35,7 +35,7 @@ enum MsgType {
     MSG_ERROR    = 0x7F   /* server -> client: {"code": "..."}                 */
 };
 
-typedef struct Frame {
+struct Frame {
     uint8_t type;
     uint32_t corrId;
     const char *payload;     /* trỏ thẳng vào bộ đệm đọc, KHÔNG copy */
@@ -46,34 +46,18 @@ typedef struct Frame {
 #define FRAME_NEED_MORE  0
 #define FRAME_BAD       -1
 
-/**
- * @brief  Cắt một frame từ đầu bộ đệm. Hàm thuần: không đọc socket, không cấp phát.
- * @param  buf       Bộ đệm chứa dữ liệu đã nhận (có thể dở dang hoặc dính nhiều frame).
- * @param  len       Số byte hợp lệ trong buf.
- * @param  out       [out] Frame cắt được; out->payload trỏ thẳng vào buf.
- * @param  consumed  [out] Tổng số byte của frame (4 + length), chỉ ghi khi FRAME_OK.
- * @return FRAME_OK        -> *out, *consumed hợp lệ.
- *         FRAME_NEED_MORE -> chưa đủ byte; giữ nguyên bộ đệm, chờ lần đọc sau.
- *         FRAME_BAD       -> length < 5 hoặc > FRAME_MAX_LENGTH: phải đóng kết nối.
- * @note   out->payload chỉ còn hợp lệ cho đến khi buf bị dời/giải phóng (streamConsume).
+/*
+ * Cắt một frame từ đầu buf. Hàm thuần: không đọc socket, không cấp phát.
+ *   FRAME_OK        -> *out hợp lệ, *consumed = số byte của frame
+ *   FRAME_NEED_MORE -> chưa đủ byte, giữ nguyên bộ đệm và chờ lần đọc sau
+ *   FRAME_BAD       -> độ dài sai (< 5 hoặc > giới hạn): phải đóng kết nối
  */
 int frameParse(const char *buf, size_t len, struct Frame *out, size_t *consumed);
 
-/**
- * @brief  Ghi 9 byte header (length | type | corrId) theo big-endian.
- * @param  hdr         [out] Vùng nhớ ít nhất FRAME_HEADER_SIZE byte.
- * @param  type        Loại thông điệp (enum MsgType).
- * @param  corrId      Mã tương quan: phản hồi dùng lại corrId của yêu cầu.
- * @param  payloadLen  Độ dài payload sẽ gửi ngay sau header.
- * @note   Người gọi tự đảm bảo payloadLen <= FRAME_MAX_PAYLOAD.
- */
+/* Ghi 9 byte header vào hdr. */
 void frameWriteHeader(unsigned char *hdr, uint8_t type, uint32_t corrId, size_t payloadLen);
 
-/**
- * @brief  Đổi mã loại thông điệp sang tên để in log.
- * @param  type  Mã loại.
- * @return Chuỗi hằng ("HELLO", "PING", ...); "UNKNOWN" nếu không nhận ra. Không được free.
- */
+/* Tên loại thông điệp để in log. */
 const char *frameTypeName(uint8_t type);
 
 #endif

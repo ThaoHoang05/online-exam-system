@@ -5,9 +5,16 @@ SAN     = -fsanitize=address,undefined
 # Ma nguon nam trong src/
 VPATH   = src
 
-all: server client test_frame
+COMMON  = conn.c stream.c frame.c tcpopt.c
 
-server: server.c conn.c stream.c frame.c
+all: server server_select client test_frame
+
+# Bản chạy chính: ghép kênh bằng poll()
+server: server.c poller_poll.c $(COMMON)
+	$(CC) $(CFLAGS) -o $@ $^
+
+# Bản so sánh: cùng server.c, chỉ đổi lớp poller sang select()
+server_select: server.c poller_select.c $(COMMON)
 	$(CC) $(CFLAGS) -o $@ $^
 
 client: client.c stream.c frame.c
@@ -16,15 +23,16 @@ client: client.c stream.c frame.c
 test_frame: test/test_frame.c frame.c
 	$(CC) $(CFLAGS) $(SAN) -o $@ $^
 
-# Bản có AddressSanitizer để bắt lỗi bộ nhớ khi chạy kiểm thử
+# Bản có AddressSanitizer + UBSan để kiểm thử
 asan: CFLAGS += $(SAN)
-asan: clean server client
+asan: clean server server_select client
 
-test: test_frame server
+test: test_frame server server_select
 	./test_frame
-	python3 src/test/test_server.py ./server
+	python3 src/test/test_server.py ./server 5700
+	python3 src/test/test_server.py ./server_select 5800
 
 clean:
-	rm -f server client test_frame
+	rm -f server server_select client test_frame
 
 .PHONY: all asan test clean

@@ -1,22 +1,10 @@
 #include "frame.h"
 
-/* Các hàm public: xem tài liệu trong frame.h */
-
-/**
- * @brief  Đọc số nguyên 32 bit big-endian tại p.
- * @param  p  Trỏ tới 4 byte liên tiếp.
- * @return Giá trị theo thứ tự byte của máy.
- * @note   Ghép từng byte thay vì ép kiểu (uint32_t *): không phụ thuộc căn lề bộ nhớ và endianness của CPU.
- */
+/* Ghép từng byte thay vì ép kiểu (uint32_t *): không phụ thuộc căn lề bộ nhớ và endianness của CPU */
 static uint32_t readBe32(const unsigned char *p){
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
 }
 
-/**
- * @brief  Ghi v vào 4 byte tại p theo big-endian (thứ tự byte mạng).
- * @param  p  [out] Vùng nhớ ít nhất 4 byte.
- * @param  v  Giá trị cần ghi.
- */
 static void writeBe32(unsigned char *p, uint32_t v){
     p[0] = (unsigned char)(v >> 24);
     p[1] = (unsigned char)(v >> 16);

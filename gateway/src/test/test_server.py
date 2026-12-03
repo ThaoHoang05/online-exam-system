@@ -1,6 +1,8 @@
 """Kiểm thử tích hợp server frame. Chạy: python3 test/test_server.py ./server [port]
-Script tự bật server, chạy từng kịch bản, in OK/FAIL, rồi tắt server."""
+Script tự bật server, chạy từng kịch bản, in OK/FAIL, rồi tắt server.
+Dùng nhiều địa chỉ nguồn 127.0.x.y (Linux cho phép) để thử giới hạn theo IP."""
 import os
+import signal
 import socket
 import struct
 import subprocess
@@ -16,13 +18,6 @@ passed = failed = 0
 
 
 def check(cond, name, detail=""):
-    """Ghi nhận một ca kiểm thử: in OK/FAIL và cộng bộ đếm.
-
-    Args:
-        cond: Điều kiện đạt.
-        name: Tên ca kiểm thử.
-        detail: Thông tin in thêm khi FAIL.
-    """
     global passed, failed
     if cond:
         passed += 1
@@ -33,37 +28,21 @@ def check(cond, name, detail=""):
 
 
 def frame(t, corr, payload=b"{}"):
-    """Đóng gói một frame theo giao thức: >I length, B type, I corrId, rồi payload.
-
-    Returns:
-        bytes của frame.
-    """
     return struct.pack(">IBI", 5 + len(payload), t, corr) + payload
 
 
-def conn(rcvbuf=None):
-    """Mở kết nối TCP tới server thử nghiệm.
-
-    Args:
-        rcvbuf: Nếu có, đặt SO_RCVBUF nhỏ để giả lập client đọc chậm.
-
-    Returns:
-        socket đã connect.
-    """
+def conn(rcvbuf=None, src=None, port=None):
     s = socket.socket()
     if rcvbuf:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, rcvbuf)
-    s.connect(("127.0.0.1", PORT))
+    if src:
+        s.bind((src, 0))
+    s.connect(("127.0.0.1", port or PORT))
     return s
 
 
 def read_frames(s, n, timeout=5):
-    """Đọc đúng n frame, tự ghép khi gói bị tách hoặc dính.
-
-    Returns:
-        Danh sách (type, corrId, payload); ít hơn n phần tử nếu server đóng.
-        Hết timeout thì ném socket.timeout.
-    """
+    """Đọc đúng n frame, tự ghép khi gói bị tách hoặc dính."""
     s.settimeout(timeout)
     buf, out = b"", []
     while len(out) < n:
@@ -82,11 +61,6 @@ def read_frames(s, n, timeout=5):
 
 
 def closed_by_server(s, timeout=3):
-    """Chờ xem server có đóng kết nối không (bỏ qua dữ liệu nhận được).
-
-    Returns:
-        True nếu nhận EOF hoặc reset; False nếu hết timeout mà kết nối vẫn mở.
-    """
     s.settimeout(timeout)
     try:
         while True:
@@ -98,14 +72,18 @@ def closed_by_server(s, timeout=3):
         return False
 
 
-def main():
-    """Bật server (log ra server_test.log), chạy 13 kịch bản, kiểm tra log ASan, rồi tắt server."""
-    env = dict(os.environ, ASAN_OPTIONS="detect_leaks=0:verify_asan_link_order=0")
-    log = open("server_test.log", "w")
-    srv = subprocess.Popen([SERVER, str(PORT)], stdout=log, stderr=subprocess.STDOUT, env=env)
+def start_server(args, port, logname, leaks=False):
+    env = dict(os.environ, ASAN_OPTIONS="detect_leaks=%d:verify_asan_link_order=0" % (1 if leaks else 0))
+    log = open(logname, "w")
+    srv = subprocess.Popen([SERVER] + args + [str(port)], stdout=log, stderr=subprocess.STDOUT, env=env)
     time.sleep(0.8)
+    return srv, log
+
+
+def main():
+    srv, log = start_server([], PORT, "server_test.log")
     try:
-        print("Kiem thu tich hop server frame:")
+        print(f"Kiem thu tich hop {SERVER}:")
 
         # 1. HELLO -> HELLO_OK có serverNow, corrId khớp
         s = conn()
@@ -178,12 +156,12 @@ def main():
         b.close()
         time.sleep(0.3)
 
-        # 11. Đủ 300 client cùng lúc, client 301 bị từ chối
-        cs = [conn() for _ in range(MAX_CLIENT)]
+        # 11. Đủ 300 client cùng lúc (30 IP x 10), client 301 bị từ chối
+        cs = [conn(src=f"127.0.1.{k // 10 + 1}") for k in range(MAX_CLIENT)]
         time.sleep(0.5)
         cs[-1].sendall(frame(PING, 70))
         r = read_frames(cs[-1], 1)
-        extra = conn()
+        extra = conn(src="127.0.2.1")
         check(r and r[0][0] == PONG and closed_by_server(extra), "300 client: client 300 duoc tra loi, 301 bi tu choi")
         extra.close()
         # 300 client mỗi người PING một lần, tất cả nhận PONG đúng corrId
@@ -221,17 +199,68 @@ def main():
         check(got_closed and r and r[0][0] == PONG, "khong doc -> bi dong khi vuot 1 MB; server van song")
         t.close()
 
+        # 14. Giới hạn 10 kết nối mỗi IP: cái thứ 11 bị đóng, IP khác vẫn vào được
+        same = [conn(src="127.0.3.1") for _ in range(10)]
+        time.sleep(0.3)
+        eleventh = conn(src="127.0.3.1")
+        other = conn(src="127.0.3.2")
+        other.sendall(frame(PING, 90))
+        r = read_frames(other, 1)
+        same[0].sendall(frame(PING, 91))
+        r0 = read_frames(same[0], 1)
+        check(closed_by_server(eleventh) and r and r[0][0] == PONG and r0 and r0[0][0] == PONG,
+              "gioi han IP: ket noi thu 11 bi dong, IP khac va 10 ket noi dau van dung duoc")
+        for x in same + [eleventh, other]:
+            x.close()
+
         alive = srv.poll() is None
         check(alive, "server khong crash sau toan bo kich ban")
     finally:
-        srv.terminate()
-        srv.wait()
+        srv.send_signal(signal.SIGTERM)
+        code = srv.wait(timeout=10)
         log.close()
 
     with open("server_test.log") as f:
         text = f.read()
+    check("nodelay=1 keepalive=1 idle=10 intvl=5 cnt=3 user_timeout=30000" in text,
+          "tuy chon TCP doc lai tu kernel dung: nodelay, keepalive 10/5/3, user_timeout 30 s")
+    check(code == 0 and "server stopped" in text, f"SIGTERM -> tat gon, ma thoat {code}")
     asan = "AddressSanitizer" in text or "runtime error" in text
     check(not asan, "log server khong co loi AddressSanitizer / UBSan")
+
+    # --- Lần chạy thứ hai: hết giờ chờ rút ngắn (-t 3 -f 2) + kiểm tra rò bộ nhớ khi tắt ---
+    port2 = PORT + 1
+    srv, log = start_server(["-t", "3", "-f", "2"], port2, "server_timeout.log", leaks=True)
+    try:
+        quiet = conn(port=port2)                       # không gửi gì
+        pinger = conn(port=port2)                      # PING mỗi giây
+        half = conn(port=port2)
+        half.sendall(frame(ECHO, 1, b'{"x":1}')[:6])  # gửi dở 6 byte rồi im
+        t0 = time.time()
+        pinger_ok = True
+        for k in range(6):
+            pinger.sendall(frame(PING, k))
+            if not read_frames(pinger, 1):
+                pinger_ok = False
+            time.sleep(1)
+        half_closed = closed_by_server(half, timeout=0.5)
+        quiet_closed = closed_by_server(quiet, timeout=0.5)
+        check(quiet_closed, "idle: im lang qua 3 s -> bi dong")
+        check(half_closed, "frame do: gui do qua 2 s -> bi dong")
+        check(pinger_ok, f"PING moi giay -> van song sau {time.time() - t0:.0f} s")
+        keep = [conn(port=port2) for _ in range(3)]   # để server phải đóng chúng khi tắt
+        time.sleep(0.3)
+    finally:
+        srv.send_signal(signal.SIGINT)
+        code = srv.wait(timeout=15)
+        log.close()
+    with open("server_timeout.log") as f:
+        text = f.read()
+    check("idle timeout" in text and "frame not completed" in text, "log ghi dung ly do dong")
+    check(code == 0 and "closed 4 connections" in text,
+          f"SIGINT -> dong 4 ket noi con lai, ma thoat {code}")
+    check("LeakSanitizer" not in text and "AddressSanitizer" not in text,
+          "tat server khong ro bo nho (LeakSanitizer)")
 
     print(f"test_server: {passed} OK, {failed} FAIL")
     sys.exit(0 if failed == 0 else 1)
