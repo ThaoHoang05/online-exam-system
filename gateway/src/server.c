@@ -3,21 +3,40 @@
 #include <string.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <time.h>
 #include <unistd.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <arpa/inet.h>
+#include "frame.h"
 #include "stream.h"
 #include "conn.h"
 
-#define MAX_CLIENT 50
+#define MAX_CLIENT 300     /* 5 phòng x 50 thí sinh + giảng viên, admin, dư cho kết nối lại */
+#define LISTEN_BACKLOG 512
 
 /* fds[0] là socket nghe; fds[1..MAX_CLIENT] là client. clientConn[i] đi cùng fds[i]. */
 struct pollfd fds[MAX_CLIENT + 1];
 struct Conn *clientConn[MAX_CLIENT + 1];
+static uint64_t nextConnId = 1;
 
-/** Giải phóng kết nối ở ô i và trả ô về trạng thái trống. Chỉ gọi ở cuối vòng lặp. */
+/**
+ * @brief  Giờ hiện tại của server, gửi kèm phản hồi để client đồng bộ đồng hồ.
+ * @return Số mili giây kể từ 1970-01-01 (CLOCK_REALTIME).
+ */
+static long long serverNowMs(void){
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/**
+ * @brief  Giải phóng kết nối ở ô i và trả ô về trạng thái trống.
+ * @param  i  Chỉ số ô (1..MAX_CLIENT), clientConn[i] phải khác NULL.
+ * @note   Chỉ gọi ở cuối vòng lặp poll, để không ai còn dùng con trỏ Conn trong vòng hiện tại.
+ */
 static void connClose(int i){
+    printf("[%d] #%llu closed\n", i, (unsigned long long)clientConn[i]->id);
     connFree(clientConn[i]);          /* close(fd) đúng một lần ở đây */
     clientConn[i] = NULL;
     fds[i].fd = -1;
@@ -25,35 +44,84 @@ static void connClose(int i){
     fds[i].revents = 0;
 }
 
-/** Xử lý một thông điệp hoàn chỉnh của client ở ô i. Mọi phản hồi đi qua connSend. */
-static void processMessage(int i, const char *msg){
-    struct Conn *c = clientConn[i];
-    printf("[%d] Client Message: %s\n", i, msg);
-
-    if(strcmp(msg, "Exit") == 0){
-        const char *bye = "Bye!\n";
-        connSend(c, bye, strlen(bye) + 1);
-        if(c->closing == CONN_OPEN) c->closing = CONN_CLOSE_AFTER_FLUSH;
-        printf("Client [%d] exited!\n", i);
-        return;
-    }
-
-    const char *ok = "Server da nhan duoc tin\n";
-    connSend(c, ok, strlen(ok) + 1);
+/**
+ * @brief  Gửi frame có payload là một chuỗi JSON kết thúc bằng '\0'.
+ * @param  c       Kết nối.
+ * @param  type    Loại phản hồi.
+ * @param  corrId  corrId của yêu cầu.
+ * @param  json    Chuỗi JSON đã định dạng sẵn.
+ * @note   Bỏ qua mã trả về: nếu lỗi, connSendFrame đã đặt c->closing.
+ */
+static void reply(struct Conn *c, uint8_t type, uint32_t corrId, const char *json){
+    connSendFrame(c, type, corrId, json, strlen(json));
 }
 
 /**
- * Socket non-blocking: đọc lặp đến EAGAIN. Sau mỗi lần đọc, cắt hết các
- * thông điệp hoàn chỉnh; phần dở giữ lại trong c->in cho lần sau.
+ * @brief  Xử lý một frame hoàn chỉnh và xếp phản hồi vào hàng đợi ghi.
+ * @param  i  Chỉ số ô của client.
+ * @param  f  Frame đã cắt; f->payload chỉ hợp lệ trong hàm này (trỏ vào bộ đệm đọc).
+ * @note   HELLO -> HELLO_OK, PING -> PONG, ECHO -> ECHO_OK, BYE -> BYE_OK rồi đánh dấu
+ *         CONN_CLOSE_AFTER_FLUSH, loại lạ -> ERROR UNKNOWN_TYPE (không đóng kết nối).
+ */
+static void handleFrame(int i, const struct Frame *f){
+    struct Conn *c = clientConn[i];
+    char json[128];
+    int shown = f->payloadLen > 80 ? 80 : (int)f->payloadLen;
+
+    printf("[%d] #%llu <- %s corrId=%u len=%zu %.*s%s\n", i, (unsigned long long)c->id,
+           frameTypeName(f->type), f->corrId, f->payloadLen,
+           shown, f->payload, f->payloadLen > 80 ? "..." : "");
+
+    switch(f->type){
+        case MSG_HELLO:
+            snprintf(json, sizeof(json), "{\"serverNow\":%lld,\"connId\":%llu}",
+                     serverNowMs(), (unsigned long long)c->id);
+            reply(c, MSG_HELLO_OK, f->corrId, json);
+            break;
+
+        case MSG_PING:
+            snprintf(json, sizeof(json), "{\"serverNow\":%lld}", serverNowMs());
+            reply(c, MSG_PONG, f->corrId, json);
+            break;
+
+        case MSG_ECHO:
+            /* Trả lại nguyên payload: kiểm chứng đường đi hai chiều và việc cắt frame */
+            connSendFrame(c, MSG_ECHO_OK, f->corrId, f->payload, f->payloadLen);
+            break;
+
+        case MSG_BYE:
+            reply(c, MSG_BYE_OK, f->corrId, "{}");
+            if(c->closing == CONN_OPEN) c->closing = CONN_CLOSE_AFTER_FLUSH;
+            break;
+
+        default:
+            /* Loại lạ: báo lỗi nhưng KHÔNG đóng, vì ranh giới frame vẫn đúng */
+            reply(c, MSG_ERROR, f->corrId, "{\"code\":\"UNKNOWN_TYPE\"}");
+            break;
+    }
+}
+
+/**
+ * @brief  Đọc dữ liệu từ client ở ô i và xử lý mọi frame hoàn chỉnh.
+ * @param  i  Chỉ số ô của client.
+ * @note   Socket non-blocking: đọc lặp đến EAGAIN. Sau mỗi lần recv, cắt hết các frame
+ *         hoàn chỉnh rồi dời bộ đệm một lần; phần dở giữ lại trong c->in cho lần sau.
+ *         Không đóng kết nối trực tiếp: chỉ đặt c->closing khi client ngắt, recv lỗi,
+ *         bộ đệm đầy, frame sai độ dài hoặc sau BYE.
  */
 static void handleRead(int i){
     struct Conn *c = clientConn[i];
-    char msg[STREAM_BUF_SIZE];
 
     for(;;){
-        size_t space = STREAM_BUF_SIZE - c->in.len;
-        ssize_t bytes = recv(c->fd, c->in.data + c->in.len, space, 0);
+        size_t space;
+        char *dst = streamWritePtr(&c->in, &space);
+        if(dst == NULL){
+            printf("[%d] read buffer full\n", i);
+            c->closing = CONN_CLOSE_NOW;
+            return;
+        }
 
+        ssize_t bytes = recv(c->fd, dst, space, 0);
         if(bytes == 0){
             printf("[%d] Client is disconnected\n", i);
             c->closing = CONN_CLOSE_NOW;
@@ -66,23 +134,34 @@ static void handleRead(int i){
             c->closing = CONN_CLOSE_NOW;
             return;
         }
+        c->in.len += (size_t)bytes;
 
-        c->in.len += bytes;
+        /* Cắt lần lượt; dời bộ đệm MỘT lần sau khi cắt hết, không dời sau từng frame */
+        size_t off = 0;
         for(;;){
-            int r = streamNextMessage(&c->in, msg, sizeof(msg));
-            if(r == 0) break;                   /* chưa đủ một thông điệp */
-            if(r == -1){                        /* đầy bộ đệm mà chưa thấy '\0' */
-                printf("[%d] Message too long\n", i);
+            struct Frame f;
+            size_t used;
+            int r = frameParse(c->in.data + off, c->in.len - off, &f, &used);
+            if(r == FRAME_NEED_MORE) break;
+            if(r == FRAME_BAD){
+                /* Độ dài sai thì không còn biết frame sau bắt đầu ở đâu: phải đóng */
+                printf("[%d] #%llu bad frame length, closing\n", i, (unsigned long long)c->id);
                 c->closing = CONN_CLOSE_NOW;
                 return;
             }
-            processMessage(i, msg);
-            if(c->closing != CONN_OPEN) return; /* Exit hoặc lỗi gửi: bỏ phần còn lại */
+            handleFrame(i, &f);
+            off += used;
+            if(c->closing != CONN_OPEN) return;   /* BYE hoặc lỗi gửi: bỏ phần còn lại */
         }
+        streamConsume(&c->in, off);
     }
 }
 
-/** Socket nghe non-blocking: accept lặp đến EAGAIN, xếp mỗi client vào một ô trống. */
+/**
+ * @brief  Nhận mọi kết nối đang chờ và xếp mỗi client vào một ô trống.
+ * @param  sockFd  Socket nghe (non-blocking).
+ * @note   accept lặp đến EAGAIN. Hết ô (đủ MAX_CLIENT) thì đóng ngay kết nối mới.
+ */
 static void acceptClients(int sockFd){
     for(;;){
         struct sockaddr_in clientAddress;
@@ -105,7 +184,7 @@ static void acceptClients(int sockFd){
             continue;
         }
 
-        struct Conn *c = connNew(connFd);
+        struct Conn *c = connNew(connFd, nextConnId++);
         if(c == NULL){
             close(connFd);
             continue;
@@ -117,10 +196,19 @@ static void acceptClients(int sockFd){
 
         char ip[INET_ADDRSTRLEN];
         inet_ntop(AF_INET, &clientAddress.sin_addr, ip, sizeof(ip));
-        printf("New Client in [%d] %s:%d\n", slot, ip, ntohs(clientAddress.sin_port));
+        printf("New Client in [%d] #%llu %s:%d\n", slot, (unsigned long long)c->id,
+               ip, ntohs(clientAddress.sin_port));
     }
 }
 
+/**
+ * @brief  Khởi động server TCP và chạy vòng lặp poll một luồng.
+ * @param  argc  Phải bằng 2.
+ * @param  argv  argv[1] là cổng (1..65535).
+ * @return -1 nếu tham số sai hoặc socket/bind/listen lỗi; 0 khi thoát vòng lặp.
+ * @note   Mỗi vòng: cập nhật events (POLLOUT khi còn hàng đợi ghi) -> poll -> accept
+ *         -> flush/đọc từng client -> cuối vòng mới đóng các kết nối đã đánh dấu.
+ */
 int main(int argc, char *argv[]){
     int sockFd;
     struct sockaddr_in serverAddress;
@@ -157,7 +245,7 @@ int main(int argc, char *argv[]){
     }
 
     /*-- Listen --*/
-    if(listen(sockFd, 10) < 0){
+    if(listen(sockFd, LISTEN_BACKLOG) < 0){
         perror("listen");
         return -1;
     }
@@ -176,7 +264,7 @@ int main(int argc, char *argv[]){
     fds[0].fd = sockFd;
     fds[0].events = POLLIN;
 
-    printf("SERVER is listening on %d\n", port);
+    printf("SERVER is listening on %d (max %d clients)\n", port, MAX_CLIENT);
 
     while(1){
         /* Chỉ theo dõi POLLOUT khi hàng đợi ghi còn dữ liệu, nếu không poll báo liên tục */

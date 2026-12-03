@@ -1,48 +1,44 @@
-#include "stream.h"
+#include <stdlib.h>
 #include <string.h>
+#include "stream.h"
 
-/**
- * @brief Stream Initial function
- * @param a client stream buffer
- * @details
- *  This function init a stream buffer
- * @return null
- */
+/* Tài liệu từng hàm: xem stream.h */
+
 void streamInit(struct StreamBuffer *sb){
+    sb->data = NULL;
     sb->len = 0;
+    sb->cap = 0;
 }
 
-/**
- * @brief Xu ly cat stream chuyen sang stream sau
- * @param 
- *           sb: a client buffer,
- *           out: an array that copy data to cut,
- *           outSize: out array's size
- * @details
- *  
- * @return 
- *      1:  cut data successfully 
- *      0:  Khong hoan chinh
- *     -1:  buffer too long
- */
+void streamFree(struct StreamBuffer *sb){
+    free(sb->data);
+    streamInit(sb);
+}
 
-int streamNextMessage(struct StreamBuffer *sb, char *out, size_t outSize){
-    char *pos = memchr(sb->data, '\0', sb->len); // Finding the end of data stream "\0"
+char *streamWritePtr(struct StreamBuffer *sb, size_t *space){
+    if(sb->len == sb->cap){
+        size_t newCap = sb->cap == 0 ? STREAM_INIT_CAP : sb->cap * 2;
+        if(newCap > STREAM_MAX_CAP) newCap = STREAM_MAX_CAP;
+        if(newCap == sb->cap) return NULL;          /* đã ở giới hạn mà vẫn đầy */
 
-    if(pos == NULL){
-        if(sb->len == STREAM_BUF_SIZE) return -1;
-        else return 0;
+        char *bigger = realloc(sb->data, newCap);
+        if(bigger == NULL) return NULL;
+        sb->data = bigger;
+        sb->cap = newCap;
     }
+    *space = sb->cap - sb->len;
+    return sb->data + sb->len;
+}
 
-    //Calculate size of data stream
-    size_t used = pos - sb->data + 1;
-
-    // Check if out not enough
-    if(used > outSize) return -1;
-    // Copy data to out
-    memcpy(out, sb->data, used);
-    // Move
-    memmove(sb->data, sb->data + used, sb->len - used);
-    sb->len -= used;
-    return 1;
+void streamConsume(struct StreamBuffer *sb, size_t n){
+    if(n == 0) return;
+    if(n >= sb->len){
+        sb->len = 0;
+        /* Một frame 1 MB làm bộ đệm phình to; xong việc thì trả RAM lại,
+           để 300 kết nối không giữ 300 MB */
+        if(sb->cap > STREAM_INIT_CAP) streamFree(sb);
+        return;
+    }
+    memmove(sb->data, sb->data + n, sb->len - n);
+    sb->len -= n;
 }

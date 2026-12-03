@@ -7,12 +7,24 @@
 #include <poll.h>
 #include "stream.h"
 
+/*
+ * BẢN CŨ (bước 3): server poll, tin nhắn tách bằng ký tự xuống dòng.
+ * Không nằm trong Makefile và KHÔNG còn biên dịch được: dùng STREAM_BUF_SIZE và
+ * streamNextMessage của stream.h phiên bản cũ. Server hiện tại: server.c.
+ */
+
 #define MAX_CLIENT 50
 #define MAX 1024
 
 struct pollfd fds[MAX_CLIENT + 1];
 struct StreamBuffer streams[MAX_CLIENT+1];
 
+/**
+ * @brief  Xử lý một tin nhắn đã tách: in ra và gửi xác nhận; "Exit" thì đóng client.
+ * @param  p    pollfd của client.
+ * @param  msg  Tin nhắn (chuỗi kết thúc bằng '\0').
+ * @return 1 nếu client đã bị đóng; 0 nếu còn mở.
+ */
 int processMessage(struct pollfd *p, char *msg){
     char serverMsg[64];
     strcpy(serverMsg, "Server da nhan duoc tin\n");
@@ -30,6 +42,11 @@ int processMessage(struct pollfd *p, char *msg){
     return 0;
 }
 
+/**
+ * @brief  Đọc một lần từ client rồi tách và xử lý các tin nhắn đã đủ.
+ * @param  p       pollfd của client.
+ * @param  stream  Bộ đệm đọc của client.
+ */
 void handleClient(struct pollfd *p, struct StreamBuffer *stream){
     // Received a msg from client
     size_t space = STREAM_BUF_SIZE - stream->len;
@@ -62,6 +79,12 @@ void handleClient(struct pollfd *p, struct StreamBuffer *stream){
     }
 }
 
+/**
+ * @brief  Server poll tối đa MAX_CLIENT client.
+ * @param  argc  Phải bằng 2.
+ * @param  argv  argv[1] là cổng.
+ * @return -1 nếu lỗi khởi tạo; 0 khi thoát vòng lặp.
+ */
 int main(int argc, char *argv[]){
     int sockFd;
     struct sockaddr_in serverAddress, clientAddress;

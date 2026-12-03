@@ -8,6 +8,17 @@
 
 #define MAX 1024
 
+/*
+ * BẢN CŨ (bước 1): server lặp, chỉ phục vụ MỘT client rồi thoát.
+ * Không nằm trong Makefile; giữ lại để đối chiếu. Server hiện tại: server.c.
+ */
+
+/**
+ * @brief  Server lặp: accept một client, trả lời cố định cho mỗi tin cho đến "Exit".
+ * @param  argc  Phải bằng 2.
+ * @param  argv  argv[1] là cổng.
+ * @return 0 khi client thoát; -1 nếu lỗi.
+ */
 int main(int argc, char *argv[]){
     int sockFd, connFd;
     uint16_t serverPort;
