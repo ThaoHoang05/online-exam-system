@@ -22,6 +22,9 @@
 #define FRAME_MAX_PAYLOAD (1024 * 1024)                       /* 1 MB */
 #define FRAME_MAX_LENGTH  (FRAME_MIN_LENGTH + FRAME_MAX_PAYLOAD)
 
+/* Đường IPC gateway <-> backend chở frame của mọi client cộng phần bọc, nên cho lớn hơn */
+#define IPC_MAX_PAYLOAD   (16 * 1024 * 1024)                  /* 16 MB */
+
 /* Loại thông điệp của bước này. Các loại nghiệp vụ (ROOM_*, ANSWER_*...) thêm sau. */
 enum MsgType {
     MSG_HELLO    = 0x01,  /* client -> server: chào, gửi phiên bản giao thức   */
@@ -32,7 +35,14 @@ enum MsgType {
     MSG_ECHO_OK  = 0x06,  /* server -> client: trả lại đúng payload            */
     MSG_BYE      = 0x07,  /* client -> server: xin đóng kết nối                */
     MSG_BYE_OK   = 0x08,  /* server -> client: gửi xong thì server đóng        */
-    MSG_ERROR    = 0x7F   /* server -> client: {"code": "..."}                 */
+    MSG_NOTICE   = 0x09,  /* server -> client: thông báo đẩy xuống, corrId = 0 */
+    MSG_ERROR    = 0x7F,  /* server -> client: {"code": "..."}                 */
+
+    /* Chỉ dùng trên đường IPC gateway <-> backend, client không bao giờ thấy */
+    IPC_SEND       = 0x50, /* backend -> gateway: đẩy frame tới một client.
+                              payload = connId (8 byte big-endian) + type (1 byte) + body */
+    IPC_CONN_OPEN  = 0x51, /* gateway -> backend: {"connId":..,"ip":".."}       */
+    IPC_CONN_CLOSE = 0x52  /* gateway -> backend: {"connId":..,"reason":".."}   */
 };
 
 struct Frame {
@@ -53,6 +63,13 @@ struct Frame {
  *   FRAME_BAD       -> độ dài sai (< 5 hoặc > giới hạn): phải đóng kết nối
  */
 int frameParse(const char *buf, size_t len, struct Frame *out, size_t *consumed);
+
+/* Như frameParse nhưng với giới hạn payload tùy chọn (IPC dùng IPC_MAX_PAYLOAD). */
+int frameParseLimit(const char *buf, size_t len, size_t maxPayload, struct Frame *out, size_t *consumed);
+
+/* Đọc / ghi số 64 bit big-endian (connId trong IPC_SEND). */
+uint64_t frameReadBe64(const unsigned char *p);
+void frameWriteBe64(unsigned char *p, uint64_t v);
 
 /* Ghi 9 byte header vào hdr. */
 void frameWriteHeader(unsigned char *hdr, uint8_t type, uint32_t corrId, size_t payloadLen);

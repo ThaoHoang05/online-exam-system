@@ -6,15 +6,18 @@
 
 /* Bộ đệm đọc co giãn: bắt đầu 4 KB, nhân đôi khi đầy, tối đa vừa một frame lớn nhất. */
 #define STREAM_INIT_CAP 4096
-#define STREAM_MAX_CAP  (FRAME_LEN_FIELD + FRAME_MAX_LENGTH)
+#define STREAM_MAX_CAP  (FRAME_LEN_FIELD + FRAME_MAX_LENGTH)                      /* client */
+#define STREAM_IPC_CAP  (FRAME_LEN_FIELD + FRAME_MIN_LENGTH + IPC_MAX_PAYLOAD)    /* IPC    */
 
 struct StreamBuffer {
     char *data;
-    size_t len;   /* số byte đang giữ (đã đọc, chưa cắt) */
-    size_t cap;   /* dung lượng đã cấp phát */
+    size_t len;     /* số byte đang giữ (đã đọc, chưa cắt) */
+    size_t cap;     /* dung lượng đã cấp phát */
+    size_t maxCap;  /* không nới quá mức này */
 };
 
-void streamInit(struct StreamBuffer *sb);
+void streamInit(struct StreamBuffer *sb);                 /* giới hạn STREAM_MAX_CAP */
+void streamInitMax(struct StreamBuffer *sb, size_t maxCap);
 void streamFree(struct StreamBuffer *sb);
 
 /*

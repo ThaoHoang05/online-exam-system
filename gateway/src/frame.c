@@ -12,7 +12,20 @@ static void writeBe32(unsigned char *p, uint32_t v){
     p[3] = (unsigned char)v;
 }
 
+uint64_t frameReadBe64(const unsigned char *p){
+    return ((uint64_t)readBe32(p) << 32) | readBe32(p + 4);
+}
+
+void frameWriteBe64(unsigned char *p, uint64_t v){
+    writeBe32(p, (uint32_t)(v >> 32));
+    writeBe32(p + 4, (uint32_t)v);
+}
+
 int frameParse(const char *buf, size_t len, struct Frame *out, size_t *consumed){
+    return frameParseLimit(buf, len, FRAME_MAX_PAYLOAD, out, consumed);
+}
+
+int frameParseLimit(const char *buf, size_t len, size_t maxPayload, struct Frame *out, size_t *consumed){
     const unsigned char *p = (const unsigned char *)buf;
 
     if(len < FRAME_LEN_FIELD) return FRAME_NEED_MORE;          /* chưa đọc được độ dài */
@@ -20,7 +33,7 @@ int frameParse(const char *buf, size_t len, struct Frame *out, size_t *consumed)
     uint32_t length = readBe32(p);
     /* Kiểm tra độ dài NGAY khi đọc được 4 byte, trước khi chờ thêm:
        chống độ dài giả kiểu 0x7FFFFFFF làm server chờ (và giữ RAM) mãi */
-    if(length < FRAME_MIN_LENGTH || length > FRAME_MAX_LENGTH) return FRAME_BAD;
+    if(length < FRAME_MIN_LENGTH || length - FRAME_MIN_LENGTH > maxPayload) return FRAME_BAD;
 
     if(len - FRAME_LEN_FIELD < length) return FRAME_NEED_MORE; /* thân chưa đủ */
 
@@ -48,7 +61,11 @@ const char *frameTypeName(uint8_t type){
         case MSG_ECHO_OK:  return "ECHO_OK";
         case MSG_BYE:      return "BYE";
         case MSG_BYE_OK:   return "BYE_OK";
+        case MSG_NOTICE:   return "NOTICE";
         case MSG_ERROR:    return "ERROR";
+        case IPC_SEND:       return "IPC_SEND";
+        case IPC_CONN_OPEN:  return "IPC_CONN_OPEN";
+        case IPC_CONN_CLOSE: return "IPC_CONN_CLOSE";
         default:           return "UNKNOWN";
     }
 }

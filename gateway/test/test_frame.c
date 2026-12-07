@@ -1,7 +1,7 @@
 /* Unit test cho frameParse / frameWriteHeader: không cần mạng. Chạy: make test_frame && ./test_frame */
 #include <stdio.h>
 #include <string.h>
-#include "../frame.h"
+#include "frame.h"
 
 static int passed = 0, failed = 0;
 #define CHECK(cond, name) do { \

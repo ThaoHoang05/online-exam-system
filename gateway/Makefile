@@ -1,38 +1,39 @@
 CC      = gcc
-CFLAGS  = -std=c11 -D_GNU_SOURCE -Wall -Wextra -g
+CFLAGS  = -std=c11 -D_GNU_SOURCE -Wall -Wextra -g -Isrc
 SAN     = -fsanitize=address,undefined
 
-# Ma nguon nam trong src/
-VPATH   = src
-
-COMMON  = conn.c stream.c frame.c tcpopt.c
+# Phần chung của gateway; chỉ khác nhau ở lớp poller
+GATEWAY = src/server.c src/clients.c src/backend.c src/pending.c \
+          src/conn.c src/stream.c src/frame.c src/tcpopt.c src/clock.c
+HEADERS = $(wildcard src/*.h)
 
 all: server server_select client test_frame
 
 # Bản chạy chính: ghép kênh bằng poll()
-server: server.c poller_poll.c $(COMMON)
-	$(CC) $(CFLAGS) -o $@ $^
+server: $(GATEWAY) src/poller_poll.c $(HEADERS)
+	$(CC) $(CFLAGS) -o $@ $(GATEWAY) src/poller_poll.c
 
-# Bản so sánh: cùng server.c, chỉ đổi lớp poller sang select()
-server_select: server.c poller_select.c $(COMMON)
-	$(CC) $(CFLAGS) -o $@ $^
+# Bản so sánh: cùng mã, chỉ đổi lớp poller sang select()
+server_select: $(GATEWAY) src/poller_select.c $(HEADERS)
+	$(CC) $(CFLAGS) -o $@ $(GATEWAY) src/poller_select.c
 
-client: client.c stream.c frame.c
-	$(CC) $(CFLAGS) -o $@ $^
+client: src/client.c src/stream.c src/frame.c src/clock.c $(HEADERS)
+	$(CC) $(CFLAGS) -o $@ src/client.c src/stream.c src/frame.c src/clock.c
 
-test_frame: test/test_frame.c frame.c
-	$(CC) $(CFLAGS) $(SAN) -o $@ $^
+test_frame: test/test_frame.c src/frame.c src/frame.h
+	$(CC) $(CFLAGS) $(SAN) -o $@ test/test_frame.c src/frame.c
 
-# Bản có AddressSanitizer + UBSan để kiểm thử
+# Build lại với AddressSanitizer + UBSan, rồi chạy `make test` để kiểm tra lỗi bộ nhớ
 asan: CFLAGS += $(SAN)
 asan: clean server server_select client
 
 test: test_frame server server_select
 	./test_frame
-	python3 src/test/test_server.py ./server 5700
-	python3 src/test/test_server.py ./server_select 5800
+	node --test ../backend/test/*.test.js
+	python3 test/test_server.py ./server 5700
+	python3 test/test_server.py ./server_select 5800
 
 clean:
-	rm -f server server_select client test_frame
+	rm -f server server_select client test_frame *.log
 
 .PHONY: all asan test clean

@@ -1,0 +1,6 @@
+# file build và log kiểm thử
+/server
+/server_select
+/client
+/test_frame
+*.log

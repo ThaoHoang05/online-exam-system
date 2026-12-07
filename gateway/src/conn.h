@@ -6,9 +6,12 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include "stream.h"
+#include "poller.h"
 
 /* Hàng đợi ghi tối đa: vừa một frame lớn nhất. Vượt quá = client đọc quá chậm -> đóng. */
-#define OUT_HIGH (FRAME_HEADER_SIZE + FRAME_MAX_PAYLOAD)
+#define OUT_HIGH     (FRAME_HEADER_SIZE + FRAME_MAX_PAYLOAD)
+/* Đường IPC gom phản hồi của mọi client nên cho phép lớn hơn */
+#define OUT_HIGH_IPC (64 * 1024 * 1024)
 
 /* Trạng thái đóng của kết nối (số lớn hơn = nặng hơn) */
 #define CONN_OPEN              0
@@ -24,10 +27,16 @@ struct Conn {
     struct StreamBuffer in;  /* bộ đệm đọc */
     char *out;               /* hàng đợi ghi: phần chưa gửi được */
     size_t outLen;
-    int watchWrite;          /* đang đăng ký POLLER_WRITE với poller hay không */
+    size_t outMax;           /* giới hạn hàng đợi ghi (OUT_HIGH hoặc OUT_HIGH_IPC) */
+    int interest;            /* tập sự kiện đã đăng ký với poller, để connWatch không gọi pollerMod thừa */
 
     long long lastActiveMs;  /* lần cuối nhận được byte (đồng hồ CLOCK_MONOTONIC) */
     long long frameStartMs;  /* lúc bắt đầu nhận frame đang dở; 0 = không có frame dở */
+
+    int inflight;            /* số yêu cầu đã chuyển sang backend mà chưa có trả lời */
+    int paused;              /* 1 = tạm ngừng đọc vì inflight đã đầy (backpressure) */
+    int byePending;          /* đã nhận BYE, chờ các yêu cầu đang chờ backend trả lời xong mới đóng */
+    uint32_t byeCorrId;
 
     int closing;
     const char *closeReason; /* lý do đóng, để ghi log */
@@ -38,6 +47,17 @@ void connFree(struct Conn *conn);
 void connMarkClose(struct Conn *conn, int mode, const char *reason);
 int  connSend(struct Conn *conn, const void *data, size_t len);
 int  connSendFrame(struct Conn *conn, uint8_t type, uint32_t corrId, const char *payload, size_t payloadLen);
+/* Frame có payload ghép từ 3 mảnh (đầu + thân + đuôi) mà không phải copy ra bộ đệm tạm */
+int  connSendFrame3(struct Conn *conn, uint8_t type, uint32_t corrId,
+                    const char *a, size_t aLen, const char *b, size_t bLen, const char *c, size_t cLen);
 int  connFlush(struct Conn *conn);
+
+/*
+ * Đăng ký với poller đúng thứ kết nối đang cần:
+ *   đọc  khi còn mở, không tạm dừng (backpressure) và chưa nhận BYE;
+ *   ghi  khi hàng đợi ghi còn dữ liệu.
+ * Chỉ gọi pollerMod khi tập sự kiện thay đổi.
+ */
+void connWatch(struct Conn *conn, struct Poller *poller);
 
 #endif

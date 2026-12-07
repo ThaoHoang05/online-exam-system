@@ -2,7 +2,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
-#include <time.h>
 #include <unistd.h>
 #include <poll.h>
 #include <arpa/inet.h>
@@ -10,6 +9,7 @@
 #include <netinet/in.h>
 #include "frame.h"
 #include "stream.h"
+#include "clock.h"
 
 /**
  * Client dòng lệnh để thử giao thức frame.
@@ -21,12 +21,6 @@
  * mỗi 10 s để server không đóng vì im lặng (server đóng sau 30 s).
  */
 #define HEARTBEAT_MS 10000
-
-static long long monoMs(void){
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
 
 /** Gửi đủ len byte (send có thể chỉ gửi được một phần). */
 static int sendAll(int fd, const void *data, size_t len){

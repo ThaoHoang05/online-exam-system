@@ -22,6 +22,7 @@ struct Conn *connNew(int fd, uint64_t id){
 
     conn->id = id;
     conn->fd = fd;
+    conn->outMax = OUT_HIGH;
     conn->closing = CONN_OPEN;
     streamInit(&conn->in);
     return conn;
@@ -43,11 +44,15 @@ void connFree(struct Conn *conn){
     free(conn);
 }
 
-/* Nối hai mảnh (header + payload) vào cuối hàng đợi ghi trong MỘT lần, rồi thử gửi ngay. */
-static int enqueue(struct Conn *conn, const void *a, size_t aLen, const void *b, size_t bLen){
-    size_t total = aLen + bLen;
-    if(conn->outLen + total > OUT_HIGH){
-        connMarkClose(conn, CONN_CLOSE_NOW, "write queue over 1 MB (client reads too slowly)");
+/* Nối n mảnh vào cuối hàng đợi ghi trong MỘT lần (không xen dữ liệu khác vào giữa), rồi thử gửi ngay. */
+static int enqueue(struct Conn *conn, int n, const void *parts[], const size_t lens[]){
+    if(conn->closing == CONN_CLOSE_NOW) return -1;
+
+    size_t total = 0;
+    for(int k = 0; k < n; k++) total += lens[k];
+
+    if(conn->outLen + total > conn->outMax){
+        connMarkClose(conn, CONN_CLOSE_NOW, "write queue full (peer reads too slowly)");
         return -1;
     }
 
@@ -58,9 +63,10 @@ static int enqueue(struct Conn *conn, const void *a, size_t aLen, const void *b,
         return -1;
     }
     conn->out = bigger;
-    memcpy(conn->out + conn->outLen, a, aLen);
-    if(bLen > 0) memcpy(conn->out + conn->outLen + aLen, b, bLen);
-    conn->outLen += total;
+    for(int k = 0; k < n; k++){
+        if(lens[k] > 0) memcpy(conn->out + conn->outLen, parts[k], lens[k]);
+        conn->outLen += lens[k];
+    }
 
     if(connFlush(conn) < 0){
         connMarkClose(conn, CONN_CLOSE_NOW, "send error");
@@ -70,18 +76,27 @@ static int enqueue(struct Conn *conn, const void *a, size_t aLen, const void *b,
 }
 
 int connSend(struct Conn *conn, const void *data, size_t len){
-    return enqueue(conn, data, len, NULL, 0);
+    const void *parts[1] = { data };
+    size_t lens[1] = { len };
+    return enqueue(conn, 1, parts, lens);
+}
+
+int connSendFrame3(struct Conn *conn, uint8_t type, uint32_t corrId,
+                   const char *a, size_t aLen, const char *b, size_t bLen, const char *c, size_t cLen){
+    unsigned char hdr[FRAME_HEADER_SIZE];
+    frameWriteHeader(hdr, type, corrId, aLen + bLen + cLen);
+    const void *parts[4] = { hdr, a, b, c };
+    size_t lens[4] = { sizeof(hdr), aLen, bLen, cLen };
+    return enqueue(conn, 4, parts, lens);
 }
 
 int connSendFrame(struct Conn *conn, uint8_t type, uint32_t corrId, const char *payload, size_t payloadLen){
-    unsigned char hdr[FRAME_HEADER_SIZE];
-    frameWriteHeader(hdr, type, corrId, payloadLen);
-    return enqueue(conn, hdr, sizeof(hdr), payload, payloadLen);
+    return connSendFrame3(conn, type, corrId, payload, payloadLen, NULL, 0, NULL, 0);
 }
 
 /**
  * Gửi càng nhiều càng tốt phần đang chờ trong hàng đợi ghi.
- * @return 1 nếu đã gửi hết; 0 nếu còn dư (kernel đầy, chờ POLLOUT); -1 nếu lỗi.
+ * @return 1 nếu đã gửi hết; 0 nếu còn dư (kernel đầy, chờ POLLER_WRITE); -1 nếu lỗi.
  */
 int connFlush(struct Conn *conn){
     while(conn->outLen > 0){
@@ -100,4 +115,16 @@ int connFlush(struct Conn *conn){
     free(conn->out);
     conn->out = NULL;
     return 1;
+}
+
+void connWatch(struct Conn *conn, struct Poller *poller){
+    int ev = 0;
+    if(conn->closing == CONN_OPEN && !conn->paused && !conn->byePending) ev |= POLLER_READ;
+    if(conn->outLen > 0) ev |= POLLER_WRITE;
+    /* Bit 0x100 để giá trị khởi tạo 0 của interest khác mọi tập hợp lệ: lần đầu luôn đăng ký */
+    int key = ev | 0x100;
+    if(key != conn->interest){
+        pollerMod(poller, conn->fd, ev);
+        conn->interest = key;
+    }
 }

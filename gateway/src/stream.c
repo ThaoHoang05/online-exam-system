@@ -2,21 +2,26 @@
 #include <string.h>
 #include "stream.h"
 
-void streamInit(struct StreamBuffer *sb){
+void streamInitMax(struct StreamBuffer *sb, size_t maxCap){
     sb->data = NULL;
     sb->len = 0;
     sb->cap = 0;
+    sb->maxCap = maxCap;
+}
+
+void streamInit(struct StreamBuffer *sb){
+    streamInitMax(sb, STREAM_MAX_CAP);
 }
 
 void streamFree(struct StreamBuffer *sb){
     free(sb->data);
-    streamInit(sb);
+    streamInitMax(sb, sb->maxCap);
 }
 
 char *streamWritePtr(struct StreamBuffer *sb, size_t *space){
     if(sb->len == sb->cap){
         size_t newCap = sb->cap == 0 ? STREAM_INIT_CAP : sb->cap * 2;
-        if(newCap > STREAM_MAX_CAP) newCap = STREAM_MAX_CAP;
+        if(newCap > sb->maxCap) newCap = sb->maxCap;
         if(newCap == sb->cap) return NULL;          /* đã ở giới hạn mà vẫn đầy */
 
         char *bigger = realloc(sb->data, newCap);
