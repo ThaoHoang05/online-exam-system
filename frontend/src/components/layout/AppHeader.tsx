@@ -30,14 +30,17 @@ export function AppHeader({ homeHref, items, name, role }: AppHeaderProps) {
           <PrimaryNav items={items} />
         </Suspense>
         <div className={styles.accountMenu} ref={menu}>
-          <button className={styles.account} aria-expanded={open} aria-haspopup="menu" onClick={()=>setOpen(!open)}>
+          <button type="button" className={styles.account} aria-expanded={open} aria-haspopup="menu" onClick={()=>setOpen(!open)}>
             <span aria-hidden="true" className={styles.avatar}><Icon name="user" /></span>
-            <span className={styles.accountText}><strong>{name}</strong><small>{role}</small></span><span className={styles.accountChevron}>⌄</span>
+            <span className={styles.accountText}><strong>{name}</strong><small>{role}</small></span>
+            <svg className={styles.accountChevron} viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </button>
           {open&&<div className={styles.dropdown} role="menu" aria-label="Tài khoản">
             <Link role="menuitem" href="/profile" onClick={()=>setOpen(false)}><span className={styles.menuIcon}><Icon name="user"/></span><span>Hồ sơ cá nhân</span></Link>
-            <Link role="menuitem" href="/profile/security" onClick={()=>setOpen(false)}><span className={styles.menuIcon}><Icon name="check"/></span><span>Bảo mật tài khoản</span></Link>
-            <button className={styles.logout} role="menuitem" onClick={logout} disabled={busy}><span className={styles.logoutIcon}>↗</span>{busy?"Đang đăng xuất…":"Đăng xuất"}</button>
+            <hr className={styles.dropdownDivider} />
+            <button type="button" className={styles.logout} role="menuitem" onClick={logout} disabled={busy}><span className={styles.logoutIcon}>↗</span>{busy?"Đang đăng xuất…":"Đăng xuất"}</button>
           </div>}
         </div>
       </div>
