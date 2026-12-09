@@ -1,0 +1,77 @@
+'use strict';
+/*
+ * Bộ đóng gói / cắt frame bằng JavaScript, cùng định dạng với frame.h:
+ *   [length 4 byte BE][type 1 byte][corrId 4 byte BE][payload]
+ *   length = 5 + độ dài payload
+ * Dùng chung cho backend (Node.js) và sau này cho Electron main process.
+ * Quy ước nhóm: sửa định dạng thì sửa cùng lúc frame.h, frame.c và file này.
+ */
+
+const HEADER_SIZE = 9;
+const MIN_LENGTH = 5;
+const CLIENT_MAX_PAYLOAD = 1024 * 1024;      // FRAME_MAX_PAYLOAD
+const IPC_MAX_PAYLOAD = 16 * 1024 * 1024;    // IPC_MAX_PAYLOAD
+
+const MSG = Object.freeze({
+  HELLO: 0x01, HELLO_OK: 0x02,
+  PING: 0x03, PONG: 0x04,
+  ECHO: 0x05, ECHO_OK: 0x06,
+  BYE: 0x07, BYE_OK: 0x08,
+  NOTICE: 0x09,
+  ERROR: 0x7f,
+  IPC_SEND: 0x50, IPC_CONN_OPEN: 0x51, IPC_CONN_CLOSE: 0x52,
+});
+
+/** Đóng gói một frame. payload: Buffer hoặc string (UTF-8). */
+function encodeFrame(type, corrId, payload) {
+  const body = Buffer.isBuffer(payload) ? payload : Buffer.from(payload ?? '', 'utf8');
+  const out = Buffer.allocUnsafe(HEADER_SIZE + body.length);
+  out.writeUInt32BE(MIN_LENGTH + body.length, 0);
+  out.writeUInt8(type, 4);
+  out.writeUInt32BE(corrId >>> 0, 5);
+  body.copy(out, HEADER_SIZE);
+  return out;
+}
+
+/**
+ * Giữ byte dở giữa các lần nhận. push(chunk) trả về mảng frame hoàn chỉnh.
+ * Ném lỗi khi độ dài sai: phía gọi phải đóng kết nối (không còn biết frame sau ở đâu).
+ */
+class FrameDecoder {
+  constructor(maxPayload = IPC_MAX_PAYLOAD) {
+    this.maxPayload = maxPayload;
+    this.chunks = [];
+    this.buffered = 0;
+  }
+
+  push(chunk) {
+    this.chunks.push(chunk);
+    this.buffered += chunk.length;
+    const frames = [];
+    let buf = this.chunks.length === 1 ? this.chunks[0] : Buffer.concat(this.chunks, this.buffered);
+    let off = 0;
+
+    while (buf.length - off >= 4) {
+      const length = buf.readUInt32BE(off);
+      // Kiểm tra NGAY khi có 4 byte, trước khi chờ thêm (giống frame.c)
+      if (length < MIN_LENGTH || length - MIN_LENGTH > this.maxPayload) {
+        throw new Error(`bad frame length ${length}`);
+      }
+      if (buf.length - off - 4 < length) break;            // thân chưa đủ
+      frames.push({
+        type: buf.readUInt8(off + 4),
+        corrId: buf.readUInt32BE(off + 5),
+        payload: buf.subarray(off + HEADER_SIZE, off + 4 + length),
+      });
+      off += 4 + length;
+    }
+
+    // Giữ lại phần dở; copy để không giữ cả bộ đệm lớn chỉ vì vài byte cuối
+    const rest = buf.length - off;
+    this.chunks = rest > 0 ? [Buffer.from(buf.subarray(off))] : [];
+    this.buffered = rest;
+    return frames;
+  }
+}
+
+module.exports = { MSG, HEADER_SIZE, CLIENT_MAX_PAYLOAD, IPC_MAX_PAYLOAD, encodeFrame, FrameDecoder };
