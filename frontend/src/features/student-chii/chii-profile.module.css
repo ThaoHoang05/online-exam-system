@@ -117,24 +117,26 @@
 }
 
 .authPage {
-  min-height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 16px;
 }
 
 .authCard {
   width: 100%;
-  max-width: 440px;
+  max-width: 500px;
   background: #fff;
   border: 2px solid var(--border-strong);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-card);
-  padding: 32px 28px;
+  padding: 22px 26px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
 }
 
 .authBrand {
@@ -142,7 +144,121 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
+  gap: 4px;
+}
+
+.sectionDivider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  margin: 4px 0 -2px;
+}
+
+.sectionDivider::before,
+.sectionDivider::after {
+  content: "";
+  flex: 1;
+  height: 1.5px;
+  background: var(--border);
+}
+
+.roleSwitchBox {
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--bg-cream);
+  border: 2px dashed var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.roleSwitchTitle {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+.roleSwitchGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+
+.roleBtn {
+  padding: 9px 8px;
+  border-radius: 14px;
+  border: 2px solid var(--border-strong);
+  background: #fff;
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--ink);
+  transition: all 0.14s ease;
+}
+
+.roleBtn:hover {
+  transform: translateY(-1px);
+}
+
+.roleBtnStudent:hover {
+  border-color: var(--pink);
+  background: var(--pink-soft);
+  color: var(--pink-dark);
+}
+
+.roleBtnTeacher:hover {
+  border-color: #2f96cc;
+  background: var(--blue-soft);
+  color: #165d84;
+}
+
+.roleBtnAdmin:hover {
+  border-color: var(--lavender-dark);
+  background: var(--lavender-soft);
+  color: var(--lavender-dark);
+}
+
+.registerRoleToggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 5px;
+  border-radius: 16px;
+  background: var(--bg-cream);
+  border: 2px solid var(--border);
+  width: 100%;
+  margin-top: 4px;
+}
+
+.registerRoleTab {
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 0;
+  background: transparent;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  transition: all 0.14s ease;
+}
+
+.registerRoleTab:hover {
+  color: var(--ink);
+}
+
+.registerRoleActiveStudent {
+  background: var(--pink);
+  color: #fff !important;
+  box-shadow: 0 3px 0 #de5e81;
+}
+
+.registerRoleActiveTeacher {
+  background: #2f96cc;
+  color: #fff !important;
+  box-shadow: 0 3px 0 #165d84;
 }
 
 @media (max-width: 640px) {
