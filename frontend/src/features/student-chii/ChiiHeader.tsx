@@ -3,18 +3,64 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ChiiBear } from "@/components/mascot/ChiikawaMascots";
+import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/ChiikawaMascots";
+import { CURRENT_ADMIN } from "@/features/admin-chii/adminData";
+import { CURRENT_TEACHER } from "@/features/teacher-chii/teacherData";
+import { type UserRole } from "@/lib/examClient";
 import { CURRENT_STUDENT } from "./data";
 import styles from "./chii-header.module.css";
 
-export function ChiiHeader() {
+export function ChiiHeader({ role }: { role?: UserRole }) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [storedRole, setStoredRole] = useState<UserRole>("STUDENT");
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const isRooms = pathname.startsWith("/student/rooms") || pathname.startsWith("/student/exams");
-  const isPractice = pathname.startsWith("/student/practice");
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem("chii-demo-role");
+      if (saved === "TEACHER" || saved === "STUDENT" || saved === "ADMIN") {
+        setStoredRole(saved);
+      }
+    } catch {
+      // ignore
+    }
+  }, [pathname]);
+
+  const effectiveRole: UserRole =
+    role ??
+    (pathname.startsWith("/admin")
+      ? "ADMIN"
+      : pathname.startsWith("/teacher")
+        ? "TEACHER"
+        : storedRole);
+
+  const isTeacher = effectiveRole === "TEACHER";
+  const isAdmin = effectiveRole === "ADMIN";
+  const homeHref = isAdmin
+    ? "/admin/dashboard"
+    : isTeacher
+      ? "/teacher/rooms"
+      : "/student/rooms";
+
+  const avatarName = isAdmin
+    ? CURRENT_ADMIN.shortName
+    : isTeacher
+      ? CURRENT_TEACHER.shortName
+      : CURRENT_STUDENT.shortName;
+
+  const menuTitle = isAdmin
+    ? CURRENT_ADMIN.fullName
+    : isTeacher
+      ? CURRENT_TEACHER.fullName
+      : CURRENT_STUDENT.fullName;
+
+  const menuMeta = isAdmin
+    ? "Vai trò: Quản trị viên"
+    : isTeacher
+      ? "Vai trò: Giáo viên"
+      : `MSSV: ${CURRENT_STUDENT.studentCode}`;
 
   useEffect(() => {
     function handleOutside(event: MouseEvent) {
@@ -41,32 +87,85 @@ export function ChiiHeader() {
   return (
     <header className={styles.wrapper}>
       <div className={styles.bar}>
-        <Link href="/student/rooms" className={styles.brand} aria-label="ChiiExam Trang chủ">
-          <span className={styles.brandBadge}>
-            <ChiiBear size={32} mood="happy" />
+        <Link href={homeHref} className={styles.brand} aria-label="ChiiExam Trang chủ">
+          <span
+            className={styles.brandBadge}
+            style={
+              isAdmin
+                ? { background: "var(--yellow-soft)", borderColor: "#f3d473" }
+                : isTeacher
+                  ? { background: "var(--blue-soft)", borderColor: "#b7e1f2" }
+                  : undefined
+            }
+          >
+            {isAdmin ? (
+              <UsaBunny size={32} />
+            ) : isTeacher ? (
+              <HachiCat size={32} />
+            ) : (
+              <ChiiBear size={32} mood="happy" />
+            )}
           </span>
           <span className={styles.brandText}>
-            Chii<span className={styles.brandSub}>Exam</span>
+            Chii
+            <span className={styles.brandSub}>
+              {isAdmin ? "Admin" : isTeacher ? "Teacher" : "Exam"}
+            </span>
           </span>
         </Link>
 
-        <nav className={styles.nav} aria-label="Điều hướng sinh viên">
-          <Link
-            href="/student/rooms"
-            className={`${styles.tab} ${isRooms ? styles.tabActive : ""}`}
-            aria-current={isRooms ? "page" : undefined}
-          >
-            Phòng thi
-          </Link>
-
-          <Link
-            href="/student/practice"
-            className={`${styles.tab} ${isPractice ? styles.tabActiveBlue : ""}`}
-            aria-current={isPractice ? "page" : undefined}
-          >
-            Luyện tập
-          </Link>
-        </nav>
+        {isAdmin ? (
+          <nav className={styles.nav} aria-label="Điều hướng quản trị">
+            <Link
+              href="/admin/dashboard"
+              className={`${styles.tab} ${pathname.startsWith("/admin/dashboard") ? styles.tabActive : ""}`}
+            >
+              Hệ thống &amp; Mạng
+            </Link>
+            <Link
+              href="/admin/users"
+              className={`${styles.tab} ${pathname.startsWith("/admin/users") ? styles.tabActiveBlue : ""}`}
+            >
+              Người dùng
+            </Link>
+            <Link
+              href="/admin/logs"
+              className={`${styles.tab} ${pathname.startsWith("/admin/logs") ? styles.tabActive : ""}`}
+            >
+              Log &amp; Bảo mật
+            </Link>
+          </nav>
+        ) : isTeacher ? (
+          <nav className={styles.nav} aria-label="Điều hướng giáo viên">
+            <Link
+              href="/teacher/rooms"
+              className={`${styles.tab} ${pathname.startsWith("/teacher/rooms") ? styles.tabActive : ""}`}
+            >
+              Phòng thi
+            </Link>
+            <Link
+              href="/teacher/subjects"
+              className={`${styles.tab} ${pathname.startsWith("/teacher/subjects") ? styles.tabActiveBlue : ""}`}
+            >
+              Ngân hàng đề
+            </Link>
+          </nav>
+        ) : (
+          <nav className={styles.nav} aria-label="Điều hướng sinh viên">
+            <Link
+              href="/student/rooms"
+              className={`${styles.tab} ${pathname.startsWith("/student/rooms") || pathname.startsWith("/student/exams") ? styles.tabActive : ""}`}
+            >
+              Phòng thi
+            </Link>
+            <Link
+              href="/student/practice"
+              className={`${styles.tab} ${pathname.startsWith("/student/practice") ? styles.tabActiveBlue : ""}`}
+            >
+              Luyện tập
+            </Link>
+          </nav>
+        )}
 
         <div className={styles.avatarWrap} ref={menuRef}>
           <button
@@ -77,26 +176,36 @@ export function ChiiHeader() {
             aria-expanded={open}
             aria-label="Mở menu tài khoản"
           >
-            <span className={styles.avatarCircle}>
-              <ChiiBear size={30} mood="cheer" />
+            <span
+              className={styles.avatarCircle}
+              style={
+                isAdmin
+                  ? { background: "var(--yellow-soft)", borderColor: "#f3d473" }
+                  : isTeacher
+                    ? { background: "var(--blue-soft)", borderColor: "#9fd4e8" }
+                    : undefined
+              }
+            >
+              {isAdmin ? (
+                <UsaBunny size={30} />
+              ) : isTeacher ? (
+                <HachiCat size={30} />
+              ) : (
+                <ChiiBear size={30} mood="cheer" />
+              )}
             </span>
-            <span className={styles.avatarName}>{CURRENT_STUDENT.shortName}</span>
+            <span className={styles.avatarName}>{avatarName}</span>
             <span className={`${styles.chevron} ${open ? styles.chevronOpen : ""}`}>▼</span>
           </button>
 
           {open && (
             <div className={`${styles.menu} animate-pop`} role="menu">
               <div className={styles.menuHeader}>
-                <p className={styles.menuName}>{CURRENT_STUDENT.fullName}</p>
-                <p className={styles.menuMeta}>MSSV: {CURRENT_STUDENT.studentCode}</p>
+                <p className={styles.menuName}>{menuTitle}</p>
+                <p className={styles.menuMeta}>{menuMeta}</p>
               </div>
 
-              <Link
-                href="/profile"
-                className={styles.menuItem}
-                role="menuitem"
-                onClick={() => setOpen(false)}
-              >
+              <Link href="/profile" className={styles.menuItem} role="menuitem" onClick={() => setOpen(false)}>
                 <span className={styles.menuIcon} aria-hidden="true">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
                     <circle cx="12" cy="8" r="4" />
@@ -106,12 +215,7 @@ export function ChiiHeader() {
                 <span>Hồ sơ</span>
               </Link>
 
-              <Link
-                href="/profile/security"
-                className={styles.menuItem}
-                role="menuitem"
-                onClick={() => setOpen(false)}
-              >
+              <Link href="/profile/security" className={styles.menuItem} role="menuitem" onClick={() => setOpen(false)}>
                 <span className={styles.menuIcon} aria-hidden="true">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
                     <rect x="4" y="11" width="16" height="10" rx="3" />

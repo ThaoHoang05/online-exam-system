@@ -1,0 +1,568 @@
+"use client";
+
+import Link from "next/link";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { ChiiBear } from "@/components/mascot/ChiikawaMascots";
+import { ChiiDropdown, type DropdownOption } from "@/features/student-chii/ChiiDropdown";
+import { LEVEL_LABELS, type DifficultyLevel, type QuestionBlock } from "@/features/student-chii/data";
+import cardStyles from "@/features/student-chii/chii-cards.module.css";
+import examStyles from "@/features/student-chii/chii-exam.module.css";
+import styles from "./teacher.module.css";
+import {
+  loadBankQuestions,
+  loadBankSubjects,
+  saveBankQuestions,
+  type BankQuestion,
+  type BankSubject,
+} from "./teacherData";
+
+const LEVEL_FILTER_OPTIONS: DropdownOption<"ALL" | DifficultyLevel>[] = [
+  { value: "ALL", label: "Tất cả mức độ", dotColor: "#c9b5ae" },
+  { value: "EASY", label: "Dễ", dotColor: "#6fd3a6" },
+  { value: "MEDIUM", label: "Trung bình", dotColor: "#ffd966" },
+  { value: "HARD", label: "Khó", dotColor: "#f06e7d" },
+];
+
+export function TeacherTopicQuestionsView({
+  subjectId,
+  topicId,
+}: {
+  subjectId: string;
+  topicId: string;
+}) {
+  const [subjects, setSubjects] = useState<BankSubject[]>([]);
+  const [questions, setQuestions] = useState<BankQuestion[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  const [levelFilter, setLevelFilter] = useState<"ALL" | DifficultyLevel>("ALL");
+  const [showHidden, setShowHidden] = useState(true);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Editor state
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [qLevel, setQLevel] = useState<DifficultyLevel>("MEDIUM");
+  const [qKind, setQKind] = useState<"choice" | "number">("choice");
+  const [qText, setQText] = useState("");
+  const [qCode, setQCode] = useState("");
+  const [optValues, setOptValues] = useState<[string, string, string, string]>(["", "", "", ""]);
+  const [correctIdx, setCorrectIdx] = useState(0);
+  const [correctNum, setCorrectNum] = useState("0");
+  const [unit, setUnit] = useState("");
+  const [explanation, setExplanation] = useState("");
+  const [forPractice, setForPractice] = useState(true);
+  const [formErr, setFormErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSubjects(loadBankSubjects());
+    setQuestions(loadBankQuestions());
+    setLoaded(true);
+  }, []);
+
+  const subject = useMemo(() => subjects.find((s) => s.id === subjectId), [subjects, subjectId]);
+  const chapterAndTopic = useMemo(() => {
+    if (!subject) return null;
+    for (const ch of subject.chapters) {
+      const tp = ch.topics.find((t) => t.id === topicId);
+      if (tp) return { chapter: ch, topic: tp };
+    }
+    return null;
+  }, [subject, topicId]);
+
+  const topicQuestions = useMemo(() => {
+    return questions.filter((q) => {
+      if (q.subjectId !== subjectId || q.topicId !== topicId) return false;
+      if (!showHidden && q.hidden) return false;
+      if (levelFilter !== "ALL" && q.level !== levelFilter) return false;
+      return true;
+    });
+  }, [questions, subjectId, topicId, showHidden, levelFilter]);
+
+  function notify(msg: string) {
+    setToast(msg);
+    window.setTimeout(() => setToast(null), 3500);
+  }
+
+  function openNewQuestion() {
+    setEditingId(null);
+    setQLevel("MEDIUM");
+    setQKind("choice");
+    setQText("");
+    setQCode("");
+    setOptValues(["", "", "", ""]);
+    setCorrectIdx(0);
+    setCorrectNum("0");
+    setUnit("");
+    setExplanation("");
+    setForPractice(true);
+    setFormErr(null);
+    setEditorOpen(true);
+  }
+
+  function openEditQuestion(q: BankQuestion) {
+    setEditingId(q.id);
+    setQLevel(q.level);
+    setQKind(q.kind);
+    const textBlock = q.content.find((b) => b.type === "text");
+    const codeBlock = q.content.find((b) => b.type === "code");
+    setQText(textBlock && textBlock.type === "text" ? textBlock.value : "");
+    setQCode(codeBlock && codeBlock.type === "code" ? codeBlock.value : "");
+
+    if (q.kind === "choice" && q.options) {
+      const vals: [string, string, string, string] = ["", "", "", ""];
+      q.options.slice(0, 4).forEach((o, idx) => {
+        vals[idx] = o.content.map((b) => (b.type === "image" ? b.alt : b.value)).join(" ");
+      });
+      setOptValues(vals);
+      const cIdx = q.options.findIndex((o) => o.id === q.correctOptionId);
+      setCorrectIdx(cIdx >= 0 ? cIdx : 0);
+    } else {
+      setCorrectNum(String(q.correctNumber ?? 0));
+      setUnit(q.unit ?? "");
+    }
+
+    setExplanation(q.explanation ?? "");
+    setForPractice(q.forPractice);
+    setFormErr(null);
+    setEditorOpen(true);
+  }
+
+  function handleSaveQuestion(e: FormEvent) {
+    e.preventDefault();
+    if (!subject || !chapterAndTopic) return;
+    setFormErr(null);
+
+    if (!qText.trim()) {
+      setFormErr("Vui lòng nhập nội dung câu hỏi.");
+      return;
+    }
+
+    const content: QuestionBlock[] = [{ type: "text", value: qText.trim() }];
+    if (qCode.trim()) {
+      content.push({ type: "code", lang: "c", value: qCode.trim() });
+    }
+
+    const qid = editingId ?? `bq-${Date.now()}`;
+
+    let built: BankQuestion;
+    if (qKind === "choice") {
+      if (optValues.some((v) => !v.trim())) {
+        setFormErr("Vui lòng điền đủ 4 phương án A, B, C, D.");
+        return;
+      }
+      const labels = ["A", "B", "C", "D"];
+      const options = optValues.map((val, i) => ({
+        id: `${qid}-o${i}`,
+        label: labels[i],
+        content: [{ type: "text" as const, value: val.trim() }],
+      }));
+      built = {
+        id: qid,
+        subjectId: subject.id,
+        chapterId: chapterAndTopic.chapter.id,
+        topicId: chapterAndTopic.topic.id,
+        topic: chapterAndTopic.topic.title,
+        kind: "choice",
+        level: qLevel,
+        content,
+        options,
+        correctOptionId: options[correctIdx].id,
+        explanation: explanation.trim() || undefined,
+        forPractice,
+        hidden: false,
+        usedInExam: editingId ? Boolean(questions.find((x) => x.id === editingId)?.usedInExam) : false,
+      };
+    } else {
+      if (correctNum.trim() === "" || Number.isNaN(Number(correctNum))) {
+        setFormErr("Vui lòng nhập đáp án số hợp lệ.");
+        return;
+      }
+      built = {
+        id: qid,
+        subjectId: subject.id,
+        chapterId: chapterAndTopic.chapter.id,
+        topicId: chapterAndTopic.topic.id,
+        topic: chapterAndTopic.topic.title,
+        kind: "number",
+        level: qLevel,
+        content,
+        unit: unit.trim() || undefined,
+        correctNumber: Number(correctNum),
+        explanation: explanation.trim() || undefined,
+        forPractice,
+        hidden: false,
+        usedInExam: editingId ? Boolean(questions.find((x) => x.id === editingId)?.usedInExam) : false,
+      };
+    }
+
+    const next = editingId
+      ? questions.map((x) => (x.id === editingId ? built : x))
+      : [built, ...questions];
+
+    setQuestions(next);
+    saveBankQuestions(next);
+    setEditorOpen(false);
+    notify(editingId ? "Đã cập nhật câu hỏi!" : "Đã thêm câu hỏi mới vào chủ đề!");
+  }
+
+  function toggleHidden(q: BankQuestion) {
+    const next = questions.map((x) => (x.id === q.id ? { ...x, hidden: !x.hidden } : x));
+    setQuestions(next);
+    saveBankQuestions(next);
+    notify(q.hidden ? "Đã mở hiển thị lại câu hỏi." : "Đã ẩn câu hỏi khỏi các đợt rút đề mới.");
+  }
+
+  function handleDeleteQuestion(q: BankQuestion) {
+    if (q.usedInExam) {
+      notify("Câu hỏi đã từng dùng trong phòng thi không được xóa hẳn (BR-10) — hãy dùng nút Ẩn.");
+      return;
+    }
+    const next = questions.filter((x) => x.id !== q.id);
+    setQuestions(next);
+    saveBankQuestions(next);
+    notify("Đã xóa câu hỏi khỏi ngân hàng đề.");
+  }
+
+  if (!loaded) return null;
+
+  if (!subject || !chapterAndTopic) {
+    return (
+      <div className={cardStyles.emptyState}>
+        <ChiiBear size={76} mood="worried" />
+        <h2 style={{ margin: 0, color: "var(--ink)" }}>Không tìm thấy chủ đề này</h2>
+        <Link href="/teacher/subjects" className="cute-btn cute-btn-blue">
+          ← Quay lại Ngân hàng đề
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className={cardStyles.page}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <Link href={`/teacher/subjects/${subject.id}`} className="cute-btn cute-btn-soft">
+          ← {subject.name}
+        </Link>
+
+        <button type="button" className="cute-btn cute-btn-primary" onClick={openNewQuestion}>
+          + Thêm câu hỏi mới
+        </button>
+      </div>
+
+      <div>
+        <div style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--ink-muted)" }}>
+          {chapterAndTopic.chapter.title}
+        </div>
+        <h1 className={cardStyles.pageTitle} style={{ marginTop: 4 }}>
+          {chapterAndTopic.topic.title}
+        </h1>
+      </div>
+
+      {toast && <div className={styles.alertSuccess}>{toast}</div>}
+
+      {/* Question Editor Card */}
+      {editorOpen && (
+        <form onSubmit={handleSaveQuestion} className={`${styles.formCard} animate-pop`}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+            <h2 style={{ margin: 0, fontSize: "1.3rem", fontWeight: 900 }}>
+              {editingId ? "Chỉnh sửa câu hỏi" : "Soạn câu hỏi mới"}
+            </h2>
+            <button type="button" className={cardStyles.closeBtn} onClick={() => setEditorOpen(false)}>
+              ✕
+            </button>
+          </div>
+
+          <div className={styles.formGrid3}>
+            <label className={styles.field}>
+              <span className={styles.label}>Mức độ khó</span>
+              <select
+                className={styles.select}
+                value={qLevel}
+                onChange={(e) => setQLevel(e.target.value as DifficultyLevel)}
+              >
+                <option value="EASY">Dễ</option>
+                <option value="MEDIUM">Trung bình</option>
+                <option value="HARD">Khó</option>
+              </select>
+            </label>
+
+            <label className={styles.field}>
+              <span className={styles.label}>Loại câu hỏi</span>
+              <select
+                className={styles.select}
+                value={qKind}
+                onChange={(e) => setQKind(e.target.value as "choice" | "number")}
+              >
+                <option value="choice">Trắc nghiệm 4 phương án</option>
+                <option value="number">Điền đáp án số</option>
+              </select>
+            </label>
+
+            <div className={styles.field} style={{ justifyContent: "flex-end" }}>
+              <label className={styles.checkLabel} style={{ paddingBottom: 10 }}>
+                <input
+                  type="checkbox"
+                  className={styles.checkbox}
+                  checked={forPractice}
+                  onChange={(e) => setForPractice(e.target.checked)}
+                />
+                <span>Cho phép dùng ở chế độ Luyện tập</span>
+              </label>
+            </div>
+          </div>
+
+          <label className={styles.field}>
+            <span className={styles.label}>Nội dung câu hỏi</span>
+            <textarea
+              className={styles.textarea}
+              value={qText}
+              onChange={(e) => setQText(e.target.value)}
+              placeholder="Nhập đề bài câu hỏi..."
+            />
+          </label>
+
+          <label className={styles.field}>
+            <span className={styles.label}>Đoạn code đính kèm (tùy chọn — tự động escape an toàn chống XSS)</span>
+            <textarea
+              className={styles.textarea}
+              style={{ fontFamily: "ui-monospace, Consolas, monospace", minHeight: 74 }}
+              value={qCode}
+              onChange={(e) => setQCode(e.target.value)}
+              placeholder="ssize_t n = recv(fd, buf, sizeof(buf), 0);"
+            />
+          </label>
+
+          {qKind === "choice" ? (
+            <div className={styles.formGrid2}>
+              {(["A", "B", "C", "D"] as const).map((letter, idx) => (
+                <div key={letter} className={styles.field}>
+                  <label className={styles.checkLabel} style={{ fontSize: "0.94rem" }}>
+                    <input
+                      type="radio"
+                      name="correct-option"
+                      checked={correctIdx === idx}
+                      onChange={() => setCorrectIdx(idx)}
+                    />
+                    <span>
+                      Phương án {letter} {correctIdx === idx ? "(Đáp án đúng ✓)" : ""}
+                    </span>
+                  </label>
+                  <input
+                    className={styles.input}
+                    value={optValues[idx]}
+                    onChange={(e) => {
+                      const next: [string, string, string, string] = [...optValues];
+                      next[idx] = e.target.value;
+                      setOptValues(next);
+                    }}
+                    placeholder={`Nội dung phương án ${letter}...`}
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className={styles.formGrid2}>
+              <label className={styles.field}>
+                <span className={styles.label}>Đáp án số chính xác</span>
+                <input
+                  type="number"
+                  step="any"
+                  className={styles.input}
+                  value={correctNum}
+                  onChange={(e) => setCorrectNum(e.target.value)}
+                />
+              </label>
+              <label className={styles.field}>
+                <span className={styles.label}>Đơn vị hiển thị (tùy chọn)</span>
+                <input
+                  className={styles.input}
+                  value={unit}
+                  onChange={(e) => setUnit(e.target.value)}
+                  placeholder="Ví dụ: host, byte, ms..."
+                />
+              </label>
+            </div>
+          )}
+
+          <label className={styles.field}>
+            <span className={styles.label}>Giải thích đáp án (hiển thị khi ôn tập / xem lại bài)</span>
+            <input
+              className={styles.input}
+              value={explanation}
+              onChange={(e) => setExplanation(e.target.value)}
+              placeholder="Giải thích ngắn gọn vì sao chọn đáp án này..."
+            />
+          </label>
+
+          {formErr && (
+            <div className={styles.alertWarn} role="alert">
+              <span>{formErr}</span>
+            </div>
+          )}
+
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+            <button type="button" className="cute-btn cute-btn-soft" onClick={() => setEditorOpen(false)}>
+              Hủy
+            </button>
+            <button type="submit" className="cute-btn cute-btn-primary">
+              {editingId ? "Lưu cập nhật" : "Thêm vào ngân hàng đề"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className={cardStyles.contentLayout}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {topicQuestions.length === 0 ? (
+            <div className={cardStyles.emptyState}>
+              <ChiiBear size={68} mood="sleepy" />
+              <p style={{ margin: 0 }}>Chưa có câu hỏi nào trong chủ đề này. Nhấn &ldquo;+ Thêm câu hỏi mới&rdquo; ở trên nhé!</p>
+            </div>
+          ) : (
+            topicQuestions.map((q, idx) => (
+              <article
+                key={q.id}
+                className={`${styles.qItemCard} ${q.hidden ? styles.qItemHidden : ""} animate-pop`}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <span className="cute-badge" style={{ background: "var(--bg-cream)", borderColor: "var(--border-strong)", color: "var(--ink)" }}>
+                      Câu #{idx + 1}
+                    </span>
+                    <span
+                      className="cute-badge"
+                      style={{
+                        background:
+                          q.level === "EASY"
+                            ? "var(--mint-soft)"
+                            : q.level === "MEDIUM"
+                              ? "var(--yellow-soft)"
+                              : "var(--danger-soft)",
+                        color:
+                          q.level === "EASY"
+                            ? "#1d7a52"
+                            : q.level === "MEDIUM"
+                              ? "#7c5905"
+                              : "#b93b4b",
+                        borderColor:
+                          q.level === "EASY"
+                            ? "#9ee2c2"
+                            : q.level === "MEDIUM"
+                              ? "#f0be38"
+                              : "#f4b6be",
+                      }}
+                    >
+                      {LEVEL_LABELS[q.level]}
+                    </span>
+                    {q.forPractice && (
+                      <span className="cute-badge" style={{ background: "var(--blue-soft)", color: "#165d84", borderColor: "#9fd4e8" }}>
+                        Có trong Luyện tập
+                      </span>
+                    )}
+                    {q.usedInExam && (
+                      <span className="cute-badge" style={{ background: "var(--lavender-soft)", color: "#5e3ca8", borderColor: "#d4c2f7" }}>
+                        Đã dùng thi
+                      </span>
+                    )}
+                    {q.hidden && (
+                      <span className="cute-badge" style={{ background: "#eee6e2", color: "#5c4b45", borderColor: "#d2c3bc" }}>
+                        Đã ẩn
+                      </span>
+                    )}
+                  </div>
+
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button type="button" className={`${styles.smallBtn} ${styles.smallBtnBlue}`} onClick={() => openEditQuestion(q)}>
+                      Sửa
+                    </button>
+                    <button type="button" className={styles.smallBtn} onClick={() => toggleHidden(q)}>
+                      {q.hidden ? "Hiện lại" : "Ẩn"}
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.smallBtn} ${styles.smallBtnDanger}`}
+                      onClick={() => handleDeleteQuestion(q)}
+                    >
+                      Xóa
+                    </button>
+                  </div>
+                </div>
+
+                {q.content.map((b, bi) =>
+                  b.type === "code" ? (
+                    <pre key={bi} className={examStyles.codeBlock}>
+                      <code>{b.value}</code>
+                    </pre>
+                  ) : b.type === "image" ? (
+                    <img key={bi} src={b.url} alt={b.alt} style={{ maxWidth: "100%", borderRadius: 12 }} />
+                  ) : (
+                    <p key={bi} style={{ margin: 0, fontSize: "1.08rem", fontWeight: 700, lineHeight: 1.5 }}>
+                      {b.value}
+                    </p>
+                  )
+                )}
+
+                {q.kind === "choice" && q.options ? (
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
+                    {q.options.map((o) => {
+                      const isRight = o.id === q.correctOptionId;
+                      return (
+                        <div
+                          key={o.id}
+                          style={{
+                            padding: "10px 14px",
+                            borderRadius: 14,
+                            border: `2px solid ${isRight ? "#74d3a7" : "var(--border)"}`,
+                            background: isRight ? "var(--mint-soft)" : "var(--bg-cream)",
+                            fontWeight: isRight ? 800 : 600,
+                            fontSize: "0.95rem",
+                          }}
+                        >
+                          <strong>{o.label}.</strong>{" "}
+                          {o.content.map((c) => (c.type === "image" ? c.alt : c.value)).join(" ")}
+                          {isRight && " ✓"}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div style={{ fontWeight: 800, color: "#1d7a52" }}>
+                    Đáp án số: {q.correctNumber} {q.unit ?? ""}
+                  </div>
+                )}
+
+                {q.explanation && (
+                  <div className={examStyles.explainBox}>💡 Giải thích: {q.explanation}</div>
+                )}
+              </article>
+            ))
+          )}
+        </div>
+
+        <aside className={cardStyles.filterSidebar} aria-label="Bộ lọc câu hỏi">
+          <h2 className={cardStyles.sidebarHeading}>Bộ lọc</h2>
+
+          <div className={cardStyles.sidebarField}>
+            <span className={cardStyles.sidebarLabel}>Mức độ khó</span>
+            <ChiiDropdown
+              value={levelFilter}
+              options={LEVEL_FILTER_OPTIONS}
+              onChange={setLevelFilter}
+              ariaLabel="Lọc theo mức độ khó"
+            />
+          </div>
+
+          <label className={styles.checkLabel} style={{ fontSize: "0.92rem", marginTop: 4 }}>
+            <input
+              type="checkbox"
+              className={styles.checkbox}
+              checked={showHidden}
+              onChange={(e) => setShowHidden(e.target.checked)}
+            />
+            <span>Hiển thị cả câu đã ẩn</span>
+          </label>
+        </aside>
+      </div>
+    </div>
+  );
+}
