@@ -18,7 +18,7 @@ type UsersTab = "accounts" | "sessions";
 const ROLE_FILTER_OPTIONS: DropdownOption<"ALL" | AdminUserRole>[] = [
   { value: "ALL", label: "Tất cả vai trò", dotColor: "#c9b5ae" },
   { value: "STUDENT", label: "Sinh viên", dotColor: "#ff8fae" },
-  { value: "TEACHER", label: "Giáo viên", dotColor: "#2f96cc" },
+  { value: "TEACHER", label: "Giảng viên", dotColor: "#2f96cc" },
   { value: "ADMIN", label: "Admin", dotColor: "#8663cc" },
 ];
 
@@ -31,7 +31,7 @@ const STATUS_FILTER_OPTIONS: DropdownOption<"ALL" | AdminUserStatus>[] = [
 
 const ROLE_LABEL: Record<AdminUserRole, string> = {
   STUDENT: "Sinh viên",
-  TEACHER: "Giáo viên",
+  TEACHER: "Giảng viên",
   ADMIN: "Admin",
 };
 
@@ -79,7 +79,7 @@ export function AdminUsersView() {
 
   function handleApprove(id: string, name: string) {
     setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, status: "ACTIVE" } : u)));
-    notify(`Đã duyệt tài khoản giáo viên "${name}".`);
+    notify(`Đã duyệt tài khoản giảng viên "${name}".`);
   }
 
   function handleToggleLock(user: AdminUser) {
@@ -145,7 +145,7 @@ export function AdminUsersView() {
             {pendingCount > 0 && (
               <div className={tStyles.alertWarn} style={{ background: "var(--yellow-soft)", borderColor: "#f0be38", color: "#7c5905" }}>
                 <span>
-                  Có <strong>{pendingCount} tài khoản Giáo viên</strong> đang chờ Admin duyệt quyền (chưa duyệt chỉ có quyền như Sinh viên).
+                  Có <strong>{pendingCount} tài khoản Giảng viên</strong> đang chờ Admin duyệt quyền (chưa duyệt chỉ có quyền như Sinh viên).
                 </span>
               </div>
             )}
@@ -186,7 +186,7 @@ export function AdminUsersView() {
                           aria-label={`Vai trò của ${u.fullName}`}
                         >
                           <option value="STUDENT">Sinh viên</option>
-                          <option value="TEACHER">Giáo viên</option>
+                          <option value="TEACHER">Giảng viên</option>
                           <option value="ADMIN">Admin</option>
                         </select>
                       </td>

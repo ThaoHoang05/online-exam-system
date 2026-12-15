@@ -286,9 +286,9 @@ export async function parseRosterFile(file: File): Promise<string[][]> {
 export function downloadSampleRosterCsv() {
   const sample =
     "\uFEFFTên,MSSV,Email\n" +
-    "Hoàng Thị Phương Thảo,20235836,thao.htp235836@sis.hust.edu.vn\n" +
-    "Ngô Thanh Ngân,20235794,ngan.nt235794@sis.hust.edu.vn\n" +
-    "Dương Hạnh Nhi,20235802,nhi.dh235802@sis.hust.edu.vn\n";
+    "Nguyễn Minh Anh,20235101,anh.nm235101@sis.hust.edu.vn\n" +
+    "Trần Quốc Huy,20235102,huy.tq235102@sis.hust.edu.vn\n" +
+    "Phạm Gia Hân,20235103,han.pg235103@sis.hust.edu.vn\n";
   const blob = new Blob([sample], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

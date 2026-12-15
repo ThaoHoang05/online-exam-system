@@ -8,8 +8,8 @@ import { ROLE_HOME, type UserRole } from "@/lib/examClient";
 import styles from "./chii-profile.module.css";
 
 const DEMO_ROLES: { role: UserRole; label: string; username: string; styleKey: "roleBtnStudent" | "roleBtnTeacher" | "roleBtnAdmin" }[] = [
-  { role: "STUDENT", label: "Sinh viên", username: "hanhnhi2023", styleKey: "roleBtnStudent" },
-  { role: "TEACHER", label: "Giáo viên", username: "gv_minhtuan", styleKey: "roleBtnTeacher" },
+  { role: "STUDENT", label: "Sinh viên", username: "minhanh2023", styleKey: "roleBtnStudent" },
+  { role: "TEACHER", label: "Giảng viên", username: "gv_minhtuan", styleKey: "roleBtnTeacher" },
   { role: "ADMIN", label: "Admin", username: "admin", styleKey: "roleBtnAdmin" },
 ];
 
@@ -107,7 +107,7 @@ export function ChiiAuth({ mode }: { mode: "login" | "register" }) {
                 }}
                 className={`${styles.registerRoleTab} ${registerRole === "TEACHER" ? styles.registerRoleActiveTeacher : ""}`}
               >
-                Giáo viên
+                Giảng viên
               </button>
             </div>
           )}
@@ -124,7 +124,7 @@ export function ChiiAuth({ mode }: { mode: "login" | "register" }) {
                   className={styles.input}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Dương Hạnh Nhi"
+                  placeholder="Nguyễn Minh Anh"
                 />
               </label>
 
@@ -136,7 +136,7 @@ export function ChiiAuth({ mode }: { mode: "login" | "register" }) {
                       className={styles.input}
                       value={studentCode}
                       onChange={(e) => setStudentCode(e.target.value)}
-                      placeholder="20235802"
+                      placeholder="20235101"
                     />
                   </label>
 
@@ -176,7 +176,7 @@ export function ChiiAuth({ mode }: { mode: "login" | "register" }) {
                   className={styles.input}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="hanhnhi2023"
+                  placeholder="minhanh2023"
                   autoComplete="username"
                 />
               </label>

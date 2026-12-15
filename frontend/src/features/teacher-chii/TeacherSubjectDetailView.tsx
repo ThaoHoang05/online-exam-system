@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/ChiikawaMascots";
 import { ACCENT_STYLES, type DifficultyLevel } from "@/features/student-chii/data";
@@ -14,6 +15,7 @@ import {
   saveBankSubjects,
   type BankQuestion,
   type BankSubject,
+  type QuestionBankKind,
 } from "./teacherData";
 
 function SubjectMascot({ accent }: { accent: string }) {
@@ -23,6 +25,10 @@ function SubjectMascot({ accent }: { accent: string }) {
 }
 
 export function TeacherSubjectDetailView({ subjectId }: { subjectId: string }) {
+  const searchParams = useSearchParams();
+  const initialBank: QuestionBankKind = searchParams.get("bank") === "PRACTICE" ? "PRACTICE" : "EXAM";
+
+  const [bank, setBank] = useState<QuestionBankKind>(initialBank);
   const [subjects, setSubjects] = useState<BankSubject[]>([]);
   const [questions, setQuestions] = useState<BankQuestion[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -67,7 +73,7 @@ export function TeacherSubjectDetailView({ subjectId }: { subjectId: string }) {
   }
 
   const accent = ACCENT_STYLES[subject.accent];
-  const counts = countSubjectQuestions(subject.id, questions);
+  const counts = countSubjectQuestions(subject.id, questions, bank);
 
   function handleAddChapter(e: FormEvent) {
     e.preventDefault();
@@ -154,13 +160,13 @@ export function TeacherSubjectDetailView({ subjectId }: { subjectId: string }) {
             chapterId: firstCh.id,
             topicId: firstTopic.id,
             topic: firstTopic.title,
+            bank,
             kind: "choice" as const,
             level: item.level && ["EASY", "MEDIUM", "HARD"].includes(item.level) ? item.level : "MEDIUM",
             content: [{ type: "text" as const, value: String(item.text) }],
             options: mappedOpts,
             correctOptionId: mappedOpts[rightIdx].id,
             explanation: item.explanation ?? "",
-            forPractice: true,
             hidden: false,
             usedInExam: false,
           };
@@ -169,7 +175,7 @@ export function TeacherSubjectDetailView({ subjectId }: { subjectId: string }) {
       const nextQs = [...questions, ...imported];
       setQuestions(nextQs);
       saveBankQuestions(nextQs);
-      notify(`Đã nhập ${imported.length} câu hỏi vào "${firstTopic.title}"!`);
+      notify(`Đã nhập ${imported.length} câu hỏi vào kho ${bank === "EXAM" ? "Đề thi" : "Luyện tập"}!`);
     } catch {
       notify("File không đúng định dạng JSON mẫu.");
     }
@@ -207,6 +213,29 @@ export function TeacherSubjectDetailView({ subjectId }: { subjectId: string }) {
         </div>
       </div>
 
+      {/* 2 separate banks inside subject detail too */}
+      <div className={cardStyles.detailTabs} role="tablist" aria-label="Chọn kho câu hỏi">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={bank === "EXAM"}
+          onClick={() => setBank("EXAM")}
+          className={`${cardStyles.detailTab} ${bank === "EXAM" ? cardStyles.detailTabActive : ""}`}
+        >
+          Đề thi (riêng tư)
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={bank === "PRACTICE"}
+          onClick={() => setBank("PRACTICE")}
+          className={`${cardStyles.detailTab} ${cardStyles.detailTabBlue} ${bank === "PRACTICE" ? cardStyles.detailTabActiveBlue : ""}`}
+        >
+          Luyện tập (công khai SV)
+        </button>
+      </div>
+
       {toast && <div className={styles.alertSuccess}>{toast}</div>}
 
       <article className={`${cardStyles.detailCard} animate-pop`}>
@@ -216,7 +245,7 @@ export function TeacherSubjectDetailView({ subjectId }: { subjectId: string }) {
               {subject.name}
             </h1>
             <p style={{ margin: "12px 0 0", color: "var(--ink)", fontWeight: 700, fontSize: "1.04rem", lineHeight: 1.5 }}>
-              <strong style={{ color: accent.text }}>{counts.total} câu đang mở</strong> · Dễ: {counts.byLevel.EASY} · Trung bình: {counts.byLevel.MEDIUM} · Khó: {counts.byLevel.HARD}
+              <strong style={{ color: accent.text }}>{counts.total} câu ({bank === "EXAM" ? "Đề thi" : "Luyện tập"})</strong> · Dễ: {counts.byLevel.EASY} · Trung bình: {counts.byLevel.MEDIUM} · Khó: {counts.byLevel.HARD}
             </p>
           </div>
           <SubjectMascot accent={subject.accent} />
@@ -272,13 +301,13 @@ export function TeacherSubjectDetailView({ subjectId }: { subjectId: string }) {
                   <div className={cardStyles.topicList}>
                     {chapter.topics.map((topic) => {
                       const topicQCount = questions.filter(
-                        (q) => q.subjectId === subject.id && q.topicId === topic.id && !q.hidden
+                        (q) => q.subjectId === subject.id && q.topicId === topic.id && q.bank === bank && !q.hidden
                       ).length;
 
                       return (
                         <Link
                           key={topic.id}
-                          href={`/teacher/subjects/${subject.id}/topics/${topic.id}`}
+                          href={`/teacher/subjects/${subject.id}/topics/${topic.id}?bank=${bank}`}
                           className={cardStyles.topicLink}
                         >
                           <span>{topic.title}</span>

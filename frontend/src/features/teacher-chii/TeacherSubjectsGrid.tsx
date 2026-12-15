@@ -13,6 +13,7 @@ import {
   loadBankSubjects,
   type BankQuestion,
   type BankSubject,
+  type QuestionBankKind,
 } from "./teacherData";
 
 function SubjectMascot({ accent }: { accent: string }) {
@@ -22,6 +23,7 @@ function SubjectMascot({ accent }: { accent: string }) {
 }
 
 export function TeacherSubjectsGrid() {
+  const [bank, setBank] = useState<QuestionBankKind>("EXAM");
   const [subjects, setSubjects] = useState<BankSubject[]>(INITIAL_BANK_SUBJECTS);
   const [questions, setQuestions] = useState<BankQuestion[]>(INITIAL_BANK_QUESTIONS);
   const [query, setQuery] = useState("");
@@ -43,6 +45,29 @@ export function TeacherSubjectsGrid() {
         <h1 className={cardStyles.pageTitle}>Ngân hàng đề theo môn học</h1>
       </div>
 
+      {/* Clean underline switcher: 2 separate banks (EXAM vs PRACTICE) */}
+      <div className={cardStyles.detailTabs} role="tablist" aria-label="Chọn loại ngân hàng đề">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={bank === "EXAM"}
+          onClick={() => setBank("EXAM")}
+          className={`${cardStyles.detailTab} ${bank === "EXAM" ? cardStyles.detailTabActive : ""}`}
+        >
+          Đề thi (riêng tư)
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={bank === "PRACTICE"}
+          onClick={() => setBank("PRACTICE")}
+          className={`${cardStyles.detailTab} ${cardStyles.detailTabBlue} ${bank === "PRACTICE" ? cardStyles.detailTabActiveBlue : ""}`}
+        >
+          Luyện tập (công khai SV)
+        </button>
+      </div>
+
       <div className={cardStyles.contentLayout}>
         <div>
           {visibleSubjects.length === 0 ? (
@@ -54,13 +79,13 @@ export function TeacherSubjectsGrid() {
             <div className={cardStyles.list}>
               {visibleSubjects.map((subject) => {
                 const accent = ACCENT_STYLES[subject.accent];
-                const counts = countSubjectQuestions(subject.id, questions);
+                const counts = countSubjectQuestions(subject.id, questions, bank);
                 const topicTotal = subject.chapters.reduce((s, ch) => s + ch.topics.length, 0);
 
                 return (
                   <Link
                     key={subject.id}
-                    href={`/teacher/subjects/${subject.id}`}
+                    href={`/teacher/subjects/${subject.id}?bank=${bank}`}
                     className={`${cardStyles.rowCard} animate-pop`}
                   >
                     <div className={cardStyles.rowThumb} style={{ background: accent.bg }}>
@@ -70,6 +95,16 @@ export function TeacherSubjectsGrid() {
                     <div className={cardStyles.rowBody}>
                       <div className={cardStyles.rowTitleLine}>
                         <h2 className={cardStyles.rowTitle}>{subject.name}</h2>
+                        <span
+                          className="cute-badge"
+                          style={
+                            bank === "EXAM"
+                              ? { background: "var(--pink-soft)", color: "var(--pink-dark)", borderColor: "#f7c7d5" }
+                              : { background: "var(--blue-soft)", color: "#165d84", borderColor: "#9fd4e8" }
+                          }
+                        >
+                          {bank === "EXAM" ? "Đề thi" : "Luyện tập"}
+                        </span>
                       </div>
 
                       <p className={cardStyles.rowSubjectLine} style={{ color: accent.text }}>
@@ -123,6 +158,23 @@ export function TeacherSubjectsGrid() {
                 </button>
               )}
             </div>
+          </div>
+
+          <div
+            style={{
+              padding: "12px 14px",
+              borderRadius: 16,
+              background: bank === "EXAM" ? "var(--pink-soft)" : "var(--blue-soft)",
+              border: `2px solid ${bank === "EXAM" ? "#f7c7d5" : "#9fd4e8"}`,
+              fontSize: "0.86rem",
+              fontWeight: 700,
+              color: "var(--ink)",
+              lineHeight: 1.45,
+            }}
+          >
+            {bank === "EXAM"
+              ? "Câu hỏi ở kho Đề thi được giữ kín, chỉ dùng rút đề cho các phòng thi chính thức."
+              : "Câu hỏi ở kho Luyện tập hiển thị công khai để sinh viên tự ôn theo chủ đề."}
           </div>
         </aside>
       </div>

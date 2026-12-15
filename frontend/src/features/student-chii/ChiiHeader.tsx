@@ -59,7 +59,7 @@ export function ChiiHeader({ role }: { role?: UserRole }) {
   const menuMeta = isAdmin
     ? "Vai trò: Quản trị viên"
     : isTeacher
-      ? "Vai trò: Giáo viên"
+      ? "Vai trò: Giảng viên"
       : `MSSV: ${CURRENT_STUDENT.studentCode}`;
 
   useEffect(() => {
@@ -136,7 +136,7 @@ export function ChiiHeader({ role }: { role?: UserRole }) {
             </Link>
           </nav>
         ) : isTeacher ? (
-          <nav className={styles.nav} aria-label="Điều hướng giáo viên">
+          <nav className={styles.nav} aria-label="Điều hướng giảng viên">
             <Link
               href="/teacher/rooms"
               className={`${styles.tab} ${pathname.startsWith("/teacher/rooms") ? styles.tabActive : ""}`}

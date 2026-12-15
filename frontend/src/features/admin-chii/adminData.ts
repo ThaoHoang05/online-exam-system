@@ -77,8 +77,8 @@ export type CryptoKeyInfo = {
 
 export const CURRENT_ADMIN = {
   id: "admin-01",
-  fullName: "Hoàng Thị Phương Thảo",
-  shortName: "Admin Thảo",
+  fullName: "Phạm Đức Minh",
+  shortName: "Admin Minh",
   username: "admin",
   email: "admin@chiiexam.local",
   role: "Quản trị viên",
@@ -127,10 +127,10 @@ export const INITIAL_ADMIN_USERS: AdminUser[] = [
   },
   {
     id: "u-sv-1",
-    fullName: "Dương Hạnh Nhi",
-    username: "hanhnhi2023",
-    email: "nhi.dh235802@sis.hust.edu.vn",
-    studentCode: "20235802",
+    fullName: "Nguyễn Minh Anh",
+    username: "minhanh2023",
+    email: "anh.nm235101@sis.hust.edu.vn",
+    studentCode: "20235101",
     role: "STUDENT",
     status: "ACTIVE",
     createdAt: "15/09/2026 · 10:00",
@@ -138,10 +138,10 @@ export const INITIAL_ADMIN_USERS: AdminUser[] = [
   },
   {
     id: "u-sv-2",
-    fullName: "Ngô Thanh Ngân",
-    username: "thanhngan2023",
-    email: "ngan.nt235794@sis.hust.edu.vn",
-    studentCode: "20235794",
+    fullName: "Trần Quốc Huy",
+    username: "quochuy2023",
+    email: "huy.tq235102@sis.hust.edu.vn",
+    studentCode: "20235102",
     role: "STUDENT",
     status: "ACTIVE",
     createdAt: "15/09/2026 · 10:05",
@@ -160,7 +160,7 @@ export const INITIAL_ADMIN_USERS: AdminUser[] = [
   },
   {
     id: "u-ad-1",
-    fullName: "Hoàng Thị Phương Thảo",
+    fullName: "Phạm Đức Minh",
     username: "admin",
     email: "admin@chiiexam.local",
     role: "ADMIN",
@@ -174,8 +174,8 @@ export const INITIAL_SESSIONS: ActiveSession[] = [
   {
     id: "ses-1",
     userId: "u-sv-1",
-    fullName: "Dương Hạnh Nhi",
-    username: "hanhnhi2023",
+    fullName: "Nguyễn Minh Anh",
+    username: "minhanh2023",
     role: "STUDENT",
     ip: "192.168.10.24",
     createdAt: "28/12/2026 · 18:02",
@@ -185,8 +185,8 @@ export const INITIAL_SESSIONS: ActiveSession[] = [
   {
     id: "ses-2",
     userId: "u-sv-2",
-    fullName: "Ngô Thanh Ngân",
-    username: "thanhngan2023",
+    fullName: "Trần Quốc Huy",
+    username: "quochuy2023",
     role: "STUDENT",
     ip: "192.168.10.31",
     createdAt: "28/12/2026 · 18:05",
@@ -235,7 +235,7 @@ export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
   { id: "log-2", ts: "28/12/2026 · 18:34:05", user: "unknown", ip: "192.168.10.99", action: "POST /api/answer", target: "room:LPM-GK01", result: "DENIED", level: "WARN", hmacShort: "3b1c...7d04" },
   { id: "log-3", ts: "28/12/2026 · 18:31:48", user: "gv_minhtuan", ip: "192.168.10.5", action: "ROOM_EXTEND (+5m)", target: "room:LPM-GK01", result: "OK", level: "INFO", hmacShort: "a8e2...55f1" },
   { id: "log-4", ts: "28/12/2026 · 18:28:19", user: "quan_tm2023", ip: "192.168.10.42", action: "LOGIN_FAILED (5/5)", target: "account:quan_tm2023", result: "DENIED", level: "WARN", hmacShort: "6d7f...e08a" },
-  { id: "log-5", ts: "28/12/2026 · 18:22:03", user: "hanhnhi2023", ip: "192.168.10.24", action: "UNSEAL_RESULT", target: "attempt:att-csdl-03", result: "OK", level: "INFO", hmacShort: "1c9b...4a32" },
+  { id: "log-5", ts: "28/12/2026 · 18:22:03", user: "minhanh2023", ip: "192.168.10.24", action: "UNSEAL_RESULT", target: "attempt:att-csdl-03", result: "OK", level: "INFO", hmacShort: "1c9b...4a32" },
   { id: "log-6", ts: "28/12/2026 · 18:10:15", user: "gv_quanghai", ip: "192.168.10.67", action: "REGISTER_TEACHER", target: "status:PENDING", result: "OK", level: "INFO", hmacShort: "e4f0...91bc" },
 ];
 
