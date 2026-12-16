@@ -38,6 +38,15 @@ export type MatrixRule = {
   hard: number;
 };
 
+export type GeneratedPaperPreview = {
+  studentCode: string;
+  fullName: string;
+  questionCount: number;
+  shuffledOrderLabel: string; // e.g. "C→A→E→B→D"
+  fingerprint: string;
+  generatedAt: string;
+};
+
 export type TeacherRoom = {
   id: string;
   code: string;
@@ -57,6 +66,7 @@ export type TeacherRoom = {
   numQuestions: number;
   matrix: MatrixRule[];
   students: RoomRosterStudent[];
+  generatedPapers?: GeneratedPaperPreview[];
 };
 
 export type BankQuestion = ExamQuestion & {
@@ -167,6 +177,12 @@ function slugifyName(fullName: string): string {
     .join("");
   return `${last}.${initials}`;
 }
+
+export const SYSTEM_REGISTERED_STUDENTS = MOCK_NAMES.map((fullName, i) => {
+  const studentCode = String(20235101 + i);
+  const email = `${slugifyName(fullName)}${studentCode.slice(2)}@sis.hust.edu.vn`;
+  return { studentCode, fullName, email };
+});
 
 function generateMockStudents(
   prefix: string,
@@ -319,6 +335,159 @@ export const INITIAL_BANK_QUESTIONS: BankQuestion[] = [
     hidden: false,
     usedInExam: true,
     correctRate: 95,
+  },
+  // Extra rich mock questions in t-lpm-1-1 (including 5-option & 6-option questions!)
+  {
+    id: "bq-ex-7",
+    subjectId: "subj-lpm",
+    chapterId: "ch-lpm-1",
+    topicId: "t-lpm-1-1",
+    bank: "EXAM",
+    kind: "choice",
+    topic: "1. Khái niệm socket và mô hình client-server",
+    level: "MEDIUM",
+    content: [{ type: "text", value: "Trong 5 hàm socket sau trên TCP server POSIX, hàm nào tạo ra một file descriptor mới dành riêng cho client vừa kết nối?" }],
+    options: [
+      { id: "bqex7a", label: "A", content: [{ type: "text", value: "socket()" }] },
+      { id: "bqex7b", label: "B", content: [{ type: "text", value: "bind()" }] },
+      { id: "bqex7c", label: "C", content: [{ type: "text", value: "listen()" }] },
+      { id: "bqex7d", label: "D", content: [{ type: "text", value: "accept()" }] },
+      { id: "bqex7e", label: "E", content: [{ type: "text", value: "setsockopt()" }] },
+    ],
+    correctOptionId: "bqex7d",
+    explanation: "accept() trả về connected socket fd mới cho từng client trong khi listening socket vẫn tiếp tục nhận kết nối mới.",
+    hidden: false,
+    usedInExam: false,
+    correctRate: 84,
+  },
+  {
+    id: "bq-ex-8",
+    subjectId: "subj-lpm",
+    chapterId: "ch-lpm-1",
+    topicId: "t-lpm-1-1",
+    bank: "EXAM",
+    kind: "choice",
+    topic: "1. Khái niệm socket và mô hình client-server",
+    level: "HARD",
+    content: [{ type: "text", value: "Khi thiết kế server chịu tải 300 kết nối đồng thời, vì sao KHÔNG nên dùng số fd làm định danh lâu dài của người dùng? (6 phương án)" }],
+    options: [
+      { id: "bqex8a", label: "A", content: [{ type: "text", value: "Hệ điều hành có thể tái sử dụng số fd ngay sau khi close(fd)." }] },
+      { id: "bqex8b", label: "B", content: [{ type: "text", value: "Số fd luôn lớn hơn 65535." }] },
+      { id: "bqex8c", label: "C", content: [{ type: "text", value: "Số fd thay đổi sau mỗi lần gọi recv()." }] },
+      { id: "bqex8d", label: "D", content: [{ type: "text", value: "epoll không hỗ trợ theo dõi số fd." }] },
+      { id: "bqex8e", label: "E", content: [{ type: "text", value: "JSON không serialize được số nguyên nhỏ." }] },
+      { id: "bqex8f", label: "F", content: [{ type: "text", value: "TCP tự mã hóa lại số fd mỗi 30 giây." }] },
+    ],
+    correctOptionId: "bqex8a",
+    explanation: "Sau khi đóng kết nối, kernel cấp lại cùng số fd cho client mới nên cần connId tự tăng riêng biệt.",
+    hidden: false,
+    usedInExam: true,
+    correctRate: 76,
+  },
+  {
+    id: "bq-ex-9",
+    subjectId: "subj-lpm",
+    chapterId: "ch-lpm-1",
+    topicId: "t-lpm-1-1",
+    bank: "EXAM",
+    kind: "choice",
+    topic: "1. Khái niệm socket và mô hình client-server",
+    level: "EASY",
+    content: [{ type: "text", value: "Cờ nào khi gọi `send()` giúp server Linux tránh bị tắt đột ngột bởi tín hiệu `SIGPIPE` khi client ngắt ngang?" }],
+    options: [
+      { id: "bqex9a", label: "A", content: [{ type: "text", value: "MSG_NOSIGNAL" }] },
+      { id: "bqex9b", label: "B", content: [{ type: "text", value: "MSG_PEEK" }] },
+      { id: "bqex9c", label: "C", content: [{ type: "text", value: "MSG_OOB" }] },
+      { id: "bqex9d", label: "D", content: [{ type: "text", value: "MSG_DONTROUTE" }] },
+    ],
+    correctOptionId: "bqex9a",
+    explanation: "MSG_NOSIGNAL khiến send() trả về -1 với errno = EPIPE thay vì bắn tín hiệu SIGPIPE giết tiến trình.",
+    hidden: false,
+    usedInExam: false,
+    correctRate: 89,
+  },
+  {
+    id: "bq-ex-10",
+    subjectId: "subj-lpm",
+    chapterId: "ch-lpm-1",
+    topicId: "t-lpm-1-1",
+    bank: "EXAM",
+    kind: "choice",
+    topic: "1. Khái niệm socket và mô hình client-server",
+    level: "MEDIUM",
+    content: [{ type: "text", value: "Trong socket non-blocking, giá trị trả về `recv() == 0` biểu thị điều gì?" }],
+    options: [
+      { id: "bqex10a", label: "A", content: [{ type: "text", value: "Đầu bên kia đã đóng kết nối một cách bình thường (FIN / EOF)." }] },
+      { id: "bqex10b", label: "B", content: [{ type: "text", value: "Tạm thời chưa có dữ liệu, cần thử lại sau (EAGAIN)." }] },
+      { id: "bqex10c", label: "C", content: [{ type: "text", value: "Bộ đệm nhận của kernel bị đầy." }] },
+      { id: "bqex10d", label: "D", content: [{ type: "text", value: "Gói tin bị lỗi checksum." }] },
+      { id: "bqex10e", label: "E", content: [{ type: "text", value: "Timeout 30 giây đã hết." }] },
+    ],
+    correctOptionId: "bqex10a",
+    explanation: "recv() == 0 nghĩa là EOF (peer gửi FIN); trường hợp chưa có dữ liệu sẽ trả -1 và errno == EAGAIN / EWOULDBLOCK.",
+    hidden: false,
+    usedInExam: false,
+    correctRate: 82,
+  },
+  {
+    id: "bq-ex-11",
+    subjectId: "subj-lpm",
+    chapterId: "ch-lpm-1",
+    topicId: "t-lpm-1-1",
+    bank: "EXAM",
+    kind: "choice",
+    topic: "1. Khái niệm socket và mô hình client-server",
+    level: "EASY",
+    content: [{ type: "text", value: "Tùy chọn socket nào cho phép server khởi động lại và bind ngay vào cổng vừa đóng (TIME_WAIT)?" }],
+    options: [
+      { id: "bqex11a", label: "A", content: [{ type: "text", value: "SO_REUSEADDR" }] },
+      { id: "bqex11b", label: "B", content: [{ type: "text", value: "SO_KEEPALIVE" }] },
+      { id: "bqex11c", label: "C", content: [{ type: "text", value: "TCP_NODELAY" }] },
+      { id: "bqex11d", label: "D", content: [{ type: "text", value: "SO_LINGER" }] },
+    ],
+    correctOptionId: "bqex11a",
+    hidden: false,
+    usedInExam: false,
+    correctRate: 93,
+  },
+  {
+    id: "bq-ex-12",
+    subjectId: "subj-lpm",
+    chapterId: "ch-lpm-1",
+    topicId: "t-lpm-1-1",
+    bank: "EXAM",
+    kind: "number",
+    topic: "1. Khái niệm socket và mô hình client-server",
+    level: "MEDIUM",
+    content: [{ type: "text", value: "Theo cấu hình keepalive: `TCP_KEEPIDLE = 10s`, `TCP_KEEPINTVL = 5s`, `TCP_KEEPCNT = 3`. Tổng thời gian tối thiểu trước khi kernel coi kết nối im lặng đã chết là bao nhiêu giây?" }],
+    unit: "giây",
+    correctNumber: 25,
+    explanation: "10 giây chờ ban đầu + 3 lần dò × 5 giây = 25 giây.",
+    hidden: false,
+    usedInExam: false,
+    correctRate: 68,
+  },
+  {
+    id: "bq-ex-13",
+    subjectId: "subj-lpm",
+    chapterId: "ch-lpm-1",
+    topicId: "t-lpm-1-1",
+    bank: "EXAM",
+    kind: "choice",
+    topic: "1. Khái niệm socket và mô hình client-server",
+    level: "HARD",
+    content: [{ type: "text", value: "Khi đọc số nguyên `length` 4 byte từ mạng TCP (big-endian / network byte order), cách làm nào an toàn nhất trên C?" }],
+    options: [
+      { id: "bqex13a", label: "A", content: [{ type: "text", value: "Ghép từng byte bằng dịch bit: `(b[0]<<24)|(b[1]<<16)|(b[2]<<8)|b[3]`." }] },
+      { id: "bqex13b", label: "B", content: [{ type: "text", value: "Ép kiểu trực tiếp `*(uint32_t*)buf`." }] },
+      { id: "bqex13c", label: "C", content: [{ type: "text", value: "Dùng `atoi()` để đọc 4 byte nhị phân." }] },
+      { id: "bqex13d", label: "D", content: [{ type: "text", value: "Giả định mọi CPU đều là big-endian." }] },
+    ],
+    correctOptionId: "bqex13a",
+    explanation: "Đọc từng byte tránh lỗi undefined behavior do misaligned access và độc lập hoàn toàn với endianness của CPU.",
+    hidden: false,
+    usedInExam: false,
+    correctRate: 79,
   },
   // PRACTICE bank (public to students in Luyện tập tab)
   {
@@ -485,9 +654,9 @@ export const INITIAL_TEACHER_ROOMS: TeacherRoom[] = [
   },
 ];
 
-const ROOMS_STORAGE_KEY = "chii-teacher-rooms-v2";
-const SUBJECTS_STORAGE_KEY = "chii-teacher-subjects-v2";
-const QUESTIONS_STORAGE_KEY = "chii-teacher-questions-v2";
+const ROOMS_STORAGE_KEY = "chii-teacher-rooms-v3";
+const SUBJECTS_STORAGE_KEY = "chii-teacher-subjects-v3";
+const QUESTIONS_STORAGE_KEY = "chii-teacher-questions-v3";
 
 export function loadTeacherRooms(): TeacherRoom[] {
   if (typeof window === "undefined") return INITIAL_TEACHER_ROOMS;

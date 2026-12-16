@@ -44,7 +44,7 @@ export function TeacherTopicQuestionsView({
   const [showHidden, setShowHidden] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Editor state
+  // Editor state (dynamic options: 2 to 8 choices A–H)
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [qBank, setQBank] = useState<QuestionBankKind>(initialBank);
@@ -52,7 +52,7 @@ export function TeacherTopicQuestionsView({
   const [qKind, setQKind] = useState<"choice" | "number">("choice");
   const [qText, setQText] = useState("");
   const [qCode, setQCode] = useState("");
-  const [optValues, setOptValues] = useState<[string, string, string, string]>(["", "", "", ""]);
+  const [optValues, setOptValues] = useState<string[]>(["", "", "", ""]);
   const [correctIdx, setCorrectIdx] = useState(0);
   const [correctNum, setCorrectNum] = useState("0");
   const [unit, setUnit] = useState("");
@@ -117,11 +117,10 @@ export function TeacherTopicQuestionsView({
     setQCode(codeBlock && codeBlock.type === "code" ? codeBlock.value : "");
 
     if (q.kind === "choice" && q.options) {
-      const vals: [string, string, string, string] = ["", "", "", ""];
-      q.options.slice(0, 4).forEach((o, idx) => {
-        vals[idx] = o.content.map((b) => (b.type === "image" ? b.alt : b.value)).join(" ");
-      });
-      setOptValues(vals);
+      const vals = q.options.map((o) =>
+        o.content.map((b) => (b.type === "image" ? b.alt : b.value)).join(" ")
+      );
+      setOptValues(vals.length >= 2 ? vals : ["", ""]);
       const cIdx = q.options.findIndex((o) => o.id === q.correctOptionId);
       setCorrectIdx(cIdx >= 0 ? cIdx : 0);
     } else {
@@ -153,14 +152,19 @@ export function TeacherTopicQuestionsView({
 
     let built: BankQuestion;
     if (qKind === "choice") {
-      if (optValues.some((v) => !v.trim())) {
-        setFormErr("Vui lòng điền đủ 4 phương án A, B, C, D.");
+      if (optValues.length < 2) {
+        setFormErr("Câu trắc nghiệm cần tối thiểu 2 phương án.");
         return;
       }
-      const labels = ["A", "B", "C", "D"];
+      if (optValues.some((v) => !v.trim())) {
+        setFormErr("Vui lòng điền đầy đủ nội dung cho tất cả phương án (hoặc xóa dòng trống).");
+        return;
+      }
+      const labels = ["A", "B", "C", "D", "E", "F", "G", "H"];
+      const safeCorrect = Math.min(optValues.length - 1, Math.max(0, correctIdx));
       const options = optValues.map((val, i) => ({
         id: `${qid}-o${i}`,
-        label: labels[i],
+        label: labels[i] ?? String(i + 1),
         content: [{ type: "text" as const, value: val.trim() }],
       }));
       built = {
@@ -174,7 +178,7 @@ export function TeacherTopicQuestionsView({
         level: qLevel,
         content,
         options,
-        correctOptionId: options[correctIdx].id,
+        correctOptionId: options[safeCorrect].id,
         explanation: explanation.trim() || undefined,
         hidden: false,
         usedInExam: editingId ? Boolean(questions.find((x) => x.id === editingId)?.usedInExam) : false,
@@ -337,7 +341,7 @@ export function TeacherTopicQuestionsView({
                 value={qKind}
                 onChange={(e) => setQKind(e.target.value as "choice" | "number")}
               >
-                <option value="choice">Trắc nghiệm 4 phương án</option>
+                <option value="choice">Trắc nghiệm nhiều phương án</option>
                 <option value="number">Điền đáp án số</option>
               </select>
             </label>
@@ -365,32 +369,66 @@ export function TeacherTopicQuestionsView({
           </label>
 
           {qKind === "choice" ? (
-            <div className={styles.formGrid2}>
-              {(["A", "B", "C", "D"] as const).map((letter, idx) => (
-                <div key={letter} className={styles.field}>
-                  <label className={styles.checkLabel} style={{ fontSize: "0.94rem" }}>
-                    <input
-                      type="radio"
-                      name="correct-option"
-                      checked={correctIdx === idx}
-                      onChange={() => setCorrectIdx(idx)}
-                    />
-                    <span>
-                      Phương án {letter} {correctIdx === idx ? "(Đáp án đúng ✓)" : ""}
-                    </span>
-                  </label>
-                  <input
-                    className={styles.input}
-                    value={optValues[idx]}
-                    onChange={(e) => {
-                      const next: [string, string, string, string] = [...optValues];
-                      next[idx] = e.target.value;
-                      setOptValues(next);
-                    }}
-                    placeholder={`Nội dung phương án ${letter}...`}
-                  />
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div className={styles.formGrid2}>
+                {optValues.map((val, idx) => {
+                  const letter = ["A", "B", "C", "D", "E", "F", "G", "H"][idx] ?? String(idx + 1);
+                  return (
+                    <div key={idx} className={styles.field}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                        <label className={styles.checkLabel} style={{ fontSize: "0.94rem" }}>
+                          <input
+                            type="radio"
+                            name="correct-option"
+                            checked={correctIdx === idx}
+                            onChange={() => setCorrectIdx(idx)}
+                          />
+                          <span>
+                            Phương án {letter} {correctIdx === idx ? "(Đáp án đúng ✓)" : ""}
+                          </span>
+                        </label>
+                        {optValues.length > 2 && (
+                          <button
+                            type="button"
+                            className={`${styles.smallBtn} ${styles.smallBtnDanger}`}
+                            style={{ padding: "2px 10px", fontSize: "0.78rem" }}
+                            onClick={() => {
+                              const next = optValues.filter((_, i) => i !== idx);
+                              setOptValues(next);
+                              if (correctIdx >= next.length) setCorrectIdx(next.length - 1);
+                              else if (idx < correctIdx) setCorrectIdx(correctIdx - 1);
+                            }}
+                          >
+                            Xóa
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        className={styles.input}
+                        value={val}
+                        onChange={(e) => {
+                          const next = [...optValues];
+                          next[idx] = e.target.value;
+                          setOptValues(next);
+                        }}
+                        placeholder={`Nội dung phương án ${letter}...`}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+
+              {optValues.length < 8 && (
+                <div>
+                  <button
+                    type="button"
+                    className={`${styles.smallBtn} ${styles.smallBtnBlue}`}
+                    onClick={() => setOptValues((prev) => [...prev, ""])}
+                  >
+                    + Thêm đáp án ({["A", "B", "C", "D", "E", "F", "G", "H"][optValues.length] ?? optValues.length + 1})
+                  </button>
                 </div>
-              ))}
+              )}
             </div>
           ) : (
             <div className={styles.formGrid2}>
@@ -532,7 +570,7 @@ export function TeacherTopicQuestionsView({
                 )}
 
                 {q.kind === "choice" && q.options ? (
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 8 }}>
                     {q.options.map((o) => {
                       const isRight = o.id === q.correctOptionId;
                       return (
