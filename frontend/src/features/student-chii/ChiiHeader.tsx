@@ -129,6 +129,12 @@ export function ChiiHeader({ role }: { role?: UserRole }) {
               Người dùng
             </Link>
             <Link
+              href="/admin/catalog"
+              className={`${styles.tab} ${pathname.startsWith("/admin/catalog") ? styles.tabActiveBlue : ""}`}
+            >
+              Ngân hàng đề
+            </Link>
+            <Link
               href="/admin/logs"
               className={`${styles.tab} ${pathname.startsWith("/admin/logs") ? styles.tabActive : ""}`}
             >
