@@ -151,7 +151,7 @@ def main():
         r = read_frames(s, 1)
         check(r and r[0] == (ECHO_OK, 20, b'{"text":"tung-byte"}'), "tach goi: gui tung byte -> ghep dung", r)
 
-        s.sendall(frame(0x55, 30))
+        s.sendall(frame(0x4E, 30))
         r = read_frames(s, 1)
         s.sendall(frame(PING, 31))
         r2 = read_frames(s, 1)
@@ -275,6 +275,13 @@ def main():
         r = read_frames(a, 1)
         check(r and r[0][0] == ERROR and b"FORBIDDEN_TYPE" in r[0][2],
               "client gui loai IPC_SEND -> gateway chan FORBIDDEN_TYPE", r)
+
+        # Chặn theo cả dải 0x50-0x5F, còn 0x4F (cuối dải nghiệp vụ) vẫn tới backend
+        a.sendall(frame(0x5F, 71, b"{}") + frame(0x4F, 72, b"{}"))
+        r = read_frames(a, 2)
+        got = {f[1]: f[2] for f in r} if r else {}
+        check(b"FORBIDDEN_TYPE" in got.get(71, b"") and b"UNKNOWN_TYPE" in got.get(72, b""),
+              "dai IPC 0x5F bi chan, 0x4F van chuyen sang backend", r)
 
         t0 = time.time()
         a.sendall(frame(ECHO, 8, js({"delayMs": 7000})))

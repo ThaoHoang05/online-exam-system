@@ -149,8 +149,8 @@ static void handleFrame(struct Conn *c, const struct Frame *f){
             c->byeCorrId = f->corrId;
             break;
         default:
-            /* Các loại IPC_* chỉ dành cho gateway <-> backend, client không được gửi */
-            if(f->type >= IPC_SEND && f->type <= IPC_CONN_CLOSE){
+            /* Cả dải IPC chỉ dành cho gateway <-> backend; chặn theo dải để mã IPC thêm sau tự bị chặn */
+            if(f->type >= MSG_IPC_FIRST && f->type <= MSG_IPC_LAST){
                 clientReplyError(c, f->corrId, "FORBIDDEN_TYPE");
                 break;
             }

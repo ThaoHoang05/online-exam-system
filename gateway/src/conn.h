@@ -45,7 +45,6 @@ struct Conn {
 struct Conn *connNew(int fd, uint64_t id);
 void connFree(struct Conn *conn);
 void connMarkClose(struct Conn *conn, int mode, const char *reason);
-int  connSend(struct Conn *conn, const void *data, size_t len);
 int  connSendFrame(struct Conn *conn, uint8_t type, uint32_t corrId, const char *payload, size_t payloadLen);
 /* Frame có payload ghép từ 3 mảnh (đầu + thân + đuôi) mà không phải copy ra bộ đệm tạm */
 int  connSendFrame3(struct Conn *conn, uint8_t type, uint32_t corrId,

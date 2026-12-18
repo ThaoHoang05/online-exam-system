@@ -79,7 +79,3 @@ int pollerWait(struct Poller *p, int timeoutMs, struct PollerEvent *out, int max
     }
     return n;
 }
-
-const char *pollerName(void){
-    return "poll";
-}

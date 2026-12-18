@@ -75,12 +75,6 @@ static int enqueue(struct Conn *conn, int n, const void *parts[], const size_t l
     return 0;
 }
 
-int connSend(struct Conn *conn, const void *data, size_t len){
-    const void *parts[1] = { data };
-    size_t lens[1] = { len };
-    return enqueue(conn, 1, parts, lens);
-}
-
 int connSendFrame3(struct Conn *conn, uint8_t type, uint32_t corrId,
                    const char *a, size_t aLen, const char *b, size_t bLen, const char *c, size_t cLen){
     unsigned char hdr[FRAME_HEADER_SIZE];

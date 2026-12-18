@@ -25,7 +25,23 @@
 /* Đường IPC gateway <-> backend chở frame của mọi client cộng phần bọc, nên cho lớn hơn */
 #define IPC_MAX_PAYLOAD   (16 * 1024 * 1024)                  /* 16 MB */
 
-/* Loại thông điệp của bước này. Các loại nghiệp vụ (ROOM_*, ANSWER_*...) thêm sau. */
+/*
+ * Dải mã loại thông điệp. Gateway chỉ xét dải, nên thêm loại nghiệp vụ mới không phải sửa gateway.
+ * Sửa bảng này thì sửa cùng lúc backend/frame.js.
+ *   0x01-0x0F  gateway tự xử lý (HELLO, PING, BYE...)
+ *   0x10-0x4F  yêu cầu nghiệp vụ, chuyển sang backend: 0x10 tài khoản/phiên, 0x20 câu hỏi,
+ *              0x30 phòng, 0x40 bài làm. Thành công trả mã *_OK liền kề, lỗi trả MSG_ERROR.
+ *   0x50-0x5F  IPC gateway <-> backend, client gửi thì bị chặn FORBIDDEN_TYPE
+ *   0x60-0x7E  tin backend chủ động đẩy xuống client (corrId = 0)
+ *   0x7F       MSG_ERROR
+ */
+#define MSG_BIZ_FIRST   0x10
+#define MSG_BIZ_LAST    0x4F
+#define MSG_IPC_FIRST   0x50
+#define MSG_IPC_LAST    0x5F
+#define MSG_PUSH_FIRST  0x60
+#define MSG_PUSH_LAST   0x7E
+
 enum MsgType {
     MSG_HELLO    = 0x01,  /* client -> server: chào, gửi phiên bản giao thức   */
     MSG_HELLO_OK = 0x02,  /* server -> client: serverNow, connId               */
@@ -67,9 +83,8 @@ int frameParse(const char *buf, size_t len, struct Frame *out, size_t *consumed)
 /* Như frameParse nhưng với giới hạn payload tùy chọn (IPC dùng IPC_MAX_PAYLOAD). */
 int frameParseLimit(const char *buf, size_t len, size_t maxPayload, struct Frame *out, size_t *consumed);
 
-/* Đọc / ghi số 64 bit big-endian (connId trong IPC_SEND). */
+/* Đọc số 64 bit big-endian (connId trong IPC_SEND). */
 uint64_t frameReadBe64(const unsigned char *p);
-void frameWriteBe64(unsigned char *p, uint64_t v);
 
 /* Ghi 9 byte header vào hdr. */
 void frameWriteHeader(unsigned char *hdr, uint8_t type, uint32_t corrId, size_t payloadLen);
