@@ -130,8 +130,8 @@ int main(int argc, char *argv[]){
     }
     backendInit();
 
-    printf("SERVER [%s] listening on %d: max %d clients, %d per IP, idle %d s, frame %d s, backend %s\n",
-           pollerName(), port, MAX_CLIENT, gw.maxPerIp, gw.idleTimeoutMs / 1000,
+    printf("SERVER listening on %d: max %d clients, %d per IP, idle %d s, frame %d s, backend %s\n",
+           port, MAX_CLIENT, gw.maxPerIp, gw.idleTimeoutMs / 1000,
            gw.frameTimeoutMs / 1000, gw.backendPath);
 
     backendConnect();     /* backend chưa chạy cũng không sao: gateway vẫn chạy, thử lại mỗi giây */
@@ -141,12 +141,12 @@ int main(int argc, char *argv[]){
     int running = 1;
 
     while(running){
-        /* Hết giờ chờ của poll/select = thời điểm quét kế tiếp: không cần timerfd */
+        /* Hết giờ chờ của poll = thời điểm quét kế tiếp: không cần timerfd */
         long long wait = nextSweep - monoMs();
         int n = pollerWait(gw.poller, wait > 0 ? (int)wait : 0, evs, MAX_EVENTS);
         if(n < 0){
             if(errno == EINTR) continue;
-            perror(pollerName());
+            perror("poll");
             break;
         }
 

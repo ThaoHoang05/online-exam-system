@@ -183,7 +183,7 @@ int main(int argc, char *argv[]){
             } else if(strcmp(buf, "/ping") == 0){
                 type = MSG_PING; strcpy(payload, "{}");
             } else if(strcmp(buf, "/bad") == 0){
-                type = 0x55;     strcpy(payload, "{}");
+                type = 0x4E;     strcpy(payload, "{}");
             } else {
                 type = MSG_ECHO;
                 if(jsonEscape(buf, text, sizeof(text)) < 0){ fprintf(stderr, "Thông điệp quá dài\n"); continue; }

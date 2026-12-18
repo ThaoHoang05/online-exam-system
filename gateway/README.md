@@ -4,7 +4,7 @@ Gateway là **server TCP viết bằng C, chạy một luồng**. Mọi client (
 
 ```
  client TCP ─┐                                  Unix socket
- client TCP ─┼──► GATEWAY (C, poll/select) ◄──────────────► BACKEND (Node.js)
+ client TCP ─┼──► GATEWAY (C, poll)       ◄──────────────► BACKEND (Node.js)
  client TCP ─┘   kết nối, frame, giới hạn,       IPC        nghiệp vụ: phòng thi,
                  heartbeat, hết giờ chờ                     đề, đáp án...
 ```
@@ -29,7 +29,7 @@ Cần `gcc`, `make`, Node.js ≥ 18 (cho backend và `node --test`) và Python 3
 
 ```bash
 cd gateway
-make                                  # build server, server_select, client, test_frame
+make                                  # build server, client, test_frame
 
 node ../backend/backend.js &          # backend, mặc định nghe /tmp/exam-backend.sock
 ./server 5500                         # gateway nghe cổng 5500
@@ -67,9 +67,7 @@ gateway/
 │   ├── conn.h/.c         một kết nối non-blocking: bộ đệm đọc, hàng đợi ghi, trạng thái đóng
 │   ├── stream.h/.c       bộ đệm đọc co giãn
 │   ├── frame.h/.c        định dạng frame, mã loại thông điệp, cắt/dựng header
-│   ├── poller.h          giao diện ghép kênh vào/ra chung
-│   ├── poller_poll.c     cài đặt bằng poll()   → ./server
-│   ├── poller_select.c   cài đặt bằng select() → ./server_select
+│   ├── poller.h/.c       bọc poll(): mảng pollfd, thêm / đổi / gỡ fd
 │   ├── tcpopt.h/.c       tùy chọn TCP: NODELAY, keepalive, USER_TIMEOUT
 │   ├── clock.h/.c        đồng hồ đơn điệu và giờ thực (ms)
 │   └── client.c          client dòng lệnh để thử giao thức
@@ -90,7 +88,7 @@ gateway/
 | **`conn.c`** | Một kết nối: đặt non-blocking, cấp/giải phóng bộ nhớ. `connSendFrame` nối frame vào hàng đợi ghi rồi **gửi thử ngay**. Phần dư chờ sự kiện ghi (`connFlush`). Hàng đợi vượt giới hạn thì đóng (client đọc quá chậm). `connMarkClose` chỉ đánh dấu, không đóng ngay. `connWatch` đăng ký với poller đúng các sự kiện đang cần. |
 | **`stream.c`** | Bộ đệm đọc: bắt đầu 4 KB, nhân đôi khi đầy, tối đa vừa một frame lớn nhất (1 MB cho client, 16 MB cho IPC). Khi rỗng thì trả RAM. |
 | **`frame.c`** | Hàm thuần, không đụng socket: `frameParse` cắt một frame từ đầu bộ đệm và trả `OK` / `NEED_MORE` / `BAD`. `frameWriteHeader` dựng 9 byte header. Đọc/ghi số big-endian từng byte. `frameTypeName` trả tên loại để in log. |
-| **`poller.h`**, **`poller_poll.c`**, **`poller_select.c`** | Một giao diện (`pollerAdd/Mod/Del/Wait`) với hai cài đặt, chọn lúc link. Mã gateway không biết bên dưới là `poll` hay `select`, nhờ vậy so sánh được hai cơ chế trên cùng một mã. |
+| **`poller.h`**, **`poller.c`** | Bọc `poll()`: giữ mảng `pollfd` dày đặc và bảng fd → vị trí, nên thêm / gỡ fd trong O(1). `pollerWait` chép kết quả ra mảng riêng để server thêm / gỡ fd giữa lúc xử lý mà không hỏng vòng duyệt. |
 | **`tcpopt.c`** | Đặt `TCP_NODELAY`, keepalive (10 s / 5 s / 3 lần) và `TCP_USER_TIMEOUT` 30 s cho mỗi kết nối. Đọc lại từ kernel để in log và kiểm chứng. |
 | **`clock.c`** | `monoMs()` (đồng hồ đơn điệu, để đo thời gian chờ) và `wallMs()` (giờ thực, gửi cho client đồng bộ đồng hồ). |
 | **`client.c`** | Client thử nghiệm: `poll` trên cả bàn phím và socket, nên vừa chờ người gõ vừa nhận được tin server đẩy xuống. Dùng chung `frame.c` và `stream.c` với server. |
@@ -104,7 +102,7 @@ server.c ──► clients.c ◄──► backend.c ──► pending.c
               conn.c ───► stream.c ───► frame.c
                 │
                 ▼
-          poller_*.c   tcpopt.c   clock.c
+          poller.c   tcpopt.c   clock.c
 ```
 
 ## 3. Gateway làm gì
@@ -152,7 +150,17 @@ Mọi thông điệp, cả client ↔ gateway lẫn gateway ↔ backend, đều 
 | `0x51` | IPC_CONN_OPEN | G → B | `{"connId":N,"ip":"..."}` |
 | `0x52` | IPC_CONN_CLOSE | G → B | `{"connId":N,"reason":"..."}` |
 
-C = client, G = gateway, B = backend. Client gửi loại `0x50`–`0x52` sẽ bị từ chối bằng `FORBIDDEN_TYPE`.
+C = client, G = gateway, B = backend.
+
+Dải mã (`MSG_*_FIRST/LAST` trong `frame.h`, `RANGE` trong `backend/frame.js`). Gateway chỉ xét dải, nên thêm loại nghiệp vụ không phải sửa gateway:
+
+| Dải | Dùng cho |
+|---|---|
+| `0x01`–`0x0F` | Gateway tự xử lý |
+| `0x10`–`0x4F` | Yêu cầu nghiệp vụ, chuyển sang backend: `0x10` tài khoản/phiên, `0x20` câu hỏi, `0x30` phòng, `0x40` bài làm. Thành công trả mã `*_OK` liền kề, lỗi trả `ERROR` |
+| `0x50`–`0x5F` | IPC. Client gửi bất kỳ mã nào trong dải này đều bị từ chối bằng `FORBIDDEN_TYPE` |
+| `0x60`–`0x7E` | Backend chủ động đẩy xuống client, `corrId = 0` |
+| `0x7F` | `ERROR` |
 
 Các mã lỗi gateway trả về:
 
@@ -161,7 +169,7 @@ Các mã lỗi gateway trả về:
 | `SERVICE_UNAVAILABLE` | Backend chưa chạy, vừa sập, hoặc gửi sang backend thất bại |
 | `TIMEOUT` | Backend không trả lời trong 5 giây |
 | `BUSY` | Cả 4096 ô chờ của gateway đã đầy |
-| `FORBIDDEN_TYPE` | Client gửi loại `IPC_*` |
+| `FORBIDDEN_TYPE` | Client gửi loại trong dải IPC `0x50`–`0x5F` |
 
 Backend có thể trả thêm `UNKNOWN_TYPE` hoặc `BAD_REQUEST`.
 
@@ -169,7 +177,7 @@ Backend có thể trả thêm `UNKNOWN_TYPE` hoặc `BAD_REQUEST`.
 
 ### 5.1 Vòng lặp sự kiện (`server.c`)
 
-Gateway chạy **một luồng**, dùng `poll()` (hoặc `select()`) để chờ cùng lúc trên socket nghe, `signalfd`, socket IPC và mọi client:
+Gateway chạy **một luồng**, dùng `poll()` để chờ cùng lúc trên socket nghe, `signalfd`, socket IPC và mọi client:
 
 ```
 khởi động: parseArgs → signalfd → socket/bind/listen(512) → poller → backendConnect
@@ -294,7 +302,7 @@ Payload gốc **không bị copy** ra bộ đệm tạm. `connSendFrame3` ghép 
 | Yêu cầu chờ mỗi client | 8 | Tạm ngừng đọc (backpressure) |
 | Yêu cầu chờ toàn gateway | 4096 | `ERROR BUSY` |
 | Backend trả lời | 5 s | `ERROR TIMEOUT` |
-| fd | < 1024 (`FD_SETSIZE` của `select`) | Từ chối kết nối mới |
+| fd | < 1024 (`POLLER_MAX_FDS`) | Từ chối kết nối mới |
 
 Tùy chọn TCP cho mỗi kết nối (`tcpopt.c`): `TCP_NODELAY` để frame nhỏ đi ngay; keepalive dò sau 10 s im lặng, mỗi 5 s, 3 lần không đáp thì coi như chết (~25 s); `TCP_USER_TIMEOUT` 30 s, tức dữ liệu gửi đi 30 s không được ACK thì báo lỗi thay vì chờ ~15 phút như mặc định của Linux.
 
@@ -312,7 +320,6 @@ Bộ đệm đọc và hàng đợi ghi được **trả RAM khi rỗng**, nên 
    - IPC: `SO_PEERCRED`, `IPC_CONN_OPEN`, đẩy `NOTICE`, `FORBIDDEN_TYPE`, `TIMEOUT`, trả lời muộn bị bỏ, backpressure, BYE chờ trả lời xong, kill backend, nối lại, gửi lại danh sách online;
    - hết giờ: idle, frame dở, PING giữ kết nối;
    - tắt máy: `SIGTERM`/`SIGINT` thoát mã 0, không lỗi ASan/UBSan, không rò bộ nhớ.
-4. **`python3 test/test_server.py ./server_select 5800`**: chạy lại y hệt với bản `select()`.
 
 Log của lần chạy nằm ở `server_test.log`, `server_timeout.log`, `backend_test.log` (đã có trong `.gitignore`).
 
