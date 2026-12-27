@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ChiiBear, SparkleIcon } from "@/components/mascot/ChiikawaMascots";
-import { SAMPLE_EXAM_QUESTIONS } from "./data";
+import { PRACTICE_SUBJECTS, SAMPLE_EXAM_QUESTIONS } from "./data";
 import styles from "./chii-exam.module.css";
 
 type StoredResult = {
@@ -21,6 +22,7 @@ export function ChiiResultView({
   mode: "exam" | "practice";
   targetId: string;
 }) {
+  const searchParams = useSearchParams();
   const [stored, setStored] = useState<StoredResult | null>(null);
 
   useEffect(() => {
@@ -31,6 +33,18 @@ export function ChiiResultView({
       // ignore
     }
   }, [targetId]);
+
+  // Determine exact back URL so Practice returns straight to that subject's History tab
+  const practiceSubjectId =
+    searchParams.get("subject") ??
+    PRACTICE_SUBJECTS.find((s) => s.recentAttempts.some((a) => a.id === targetId))?.id;
+
+  const backHref =
+    mode === "practice"
+      ? practiceSubjectId
+        ? `/student/practice/subject/${practiceSubjectId}?tab=history`
+        : "/student/practice"
+      : `/student/rooms/${targetId}?tab=result`;
 
   const questions = stored
     ? SAMPLE_EXAM_QUESTIONS.filter((q) => stored.questionIds.includes(q.id))
@@ -45,74 +59,95 @@ export function ChiiResultView({
     "q-6": "o6c",
   };
 
-  let correctCount = 0;
-  for (const q of questions) {
+  const results = questions.map((q) => {
     const val = (userAnswers[q.id] ?? "").trim();
-    if (q.kind === "choice" && val && val === q.correctOptionId) correctCount++;
-    if (q.kind === "number" && val !== "" && Number(val) === q.correctNumber) correctCount++;
-  }
+    const isCorrect =
+      q.kind === "choice"
+        ? val !== "" && val === q.correctOptionId
+        : val !== "" && Number(val) === q.correctNumber;
+    return { q, val, isCorrect };
+  });
 
+  const correctCount = results.filter((r) => r.isCorrect).length;
+  const wrongCount = results.length - correctCount;
   const score = questions.length > 0 ? Math.round((correctCount / questions.length) * 1000) / 100 : 0;
   const passed = score >= 5.0;
 
-  return (
-    <div className={styles.resultWrap}>
-      <Link href={mode === "exam" ? "/student/rooms" : "/student/practice"} className="cute-btn cute-btn-soft" style={{ alignSelf: "flex-start" }}>
-        ← Quay lại {mode === "exam" ? "Phòng thi" : "Luyện tập"}
-      </Link>
+  function scrollToQuestion(num: number) {
+    const el = document.getElementById(`review-q-${num}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
 
-      <section className={`${styles.resultHero} animate-pop`}>
-        <div style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
+  return (
+    <div className={styles.resultPage}>
+      {/* Left rail: Back button + Score card */}
+      <aside className={styles.resultLeftRail}>
+        <Link
+          href={backHref}
+          className="cute-btn cute-btn-soft"
+          style={{ width: "100%" }}
+        >
+          ← Quay lại
+        </Link>
+
+        <div className={`${styles.scoreCard} animate-pop`}>
+          <ChiiBear size={68} mood={passed ? "cheer" : "worried"} />
+
           <div className={styles.scoreBig}>
             <span>{score.toFixed(1)}</span>
-            <span style={{ fontSize: "0.7rem", color: "var(--ink-muted)" }}>/ 10</span>
+            <span style={{ fontSize: "0.78rem", color: "var(--ink-muted)", fontWeight: 700 }}>/ 10</span>
           </div>
-          <div>
-            <span
-              className="cute-badge"
-              style={{
-                background: passed ? "var(--mint-soft)" : "var(--danger-soft)",
-                color: passed ? "var(--mint-dark)" : "#c64756",
-                borderColor: passed ? "#9ee2c2" : "#f4b6be",
-                marginBottom: 8,
-              }}
-            >
-              <SparkleIcon size={12} color={passed ? "#359d70" : "#c64756"} />
-              {passed ? "Đạt yêu cầu" : "Chưa đạt"}
-            </span>
-            <h1 style={{ margin: 0, fontSize: "1.55rem", fontWeight: 900 }}>
-              {stored?.title ?? (mode === "exam" ? "Kết quả bài thi" : "Kết quả luyện tập")}
-            </h1>
-            <p style={{ margin: "4px 0 0", color: "var(--ink-muted)", fontWeight: 700, fontSize: "0.92rem" }}>
-              Đúng {correctCount}/{questions.length} câu
-              {stored?.submittedAt ? ` · Nộp lúc ${stored.submittedAt}` : ""}
-            </p>
-          </div>
-        </div>
-        <ChiiBear size={84} mood={passed ? "cheer" : "worried"} />
-      </section>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        {questions.map((q, idx) => {
-          const val = (userAnswers[q.id] ?? "").trim();
-          const isCorrect =
-            q.kind === "choice"
-              ? val !== "" && val === q.correctOptionId
-              : val !== "" && Number(val) === q.correctNumber;
+          <span
+            className="cute-badge"
+            style={{
+              fontSize: "0.9rem",
+              padding: "5px 14px",
+              background: passed ? "var(--mint-soft)" : "var(--danger-soft)",
+              color: passed ? "var(--mint-dark)" : "#b93b4b",
+              borderColor: passed ? "#9ee2c2" : "#f4b6be",
+            }}
+          >
+            <SparkleIcon size={13} color={passed ? "#359d70" : "#b93b4b"} />
+            {passed ? "Đạt yêu cầu" : "Chưa đạt"}
+          </span>
+
+          <h1 className={styles.scoreMetaTitle}>
+            {stored?.title ?? (mode === "exam" ? "Chi tiết bài làm" : "Kết quả luyện tập")}
+          </h1>
+
+          <p className={styles.scoreMetaSub}>
+            Đúng <strong>{correctCount}/{questions.length}</strong> câu
+            {stored?.submittedAt ? (
+              <>
+                <br />
+                Nộp lúc {stored.submittedAt}
+              </>
+            ) : null}
+          </p>
+        </div>
+      </aside>
+
+      {/* Center: Question review cards */}
+      <div className={styles.resultCenter}>
+        {results.map(({ q, val, isCorrect }, idx) => {
           const chosenOpt = q.options?.find((o) => o.id === val);
           const correctOpt = q.options?.find((o) => o.id === q.correctOptionId);
 
           return (
-            <article key={q.id} className={styles.reviewCard}>
+            <article key={q.id} id={`review-q-${idx + 1}`} className={styles.reviewCard}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                <span className="cute-badge" style={{ background: "var(--bg-cream)", color: "var(--ink-muted)", borderColor: "var(--border)" }}>
-                  Câu {idx + 1} · {q.topic}
+                <span className="cute-badge" style={{ background: "var(--bg-cream)", color: "var(--ink)", borderColor: "var(--border-strong)", fontSize: "0.88rem" }}>
+                  Câu {idx + 1}
                 </span>
                 <span
                   className="cute-badge"
                   style={{
+                    fontSize: "0.88rem",
                     background: isCorrect ? "var(--mint-soft)" : "var(--danger-soft)",
-                    color: isCorrect ? "var(--mint-dark)" : "#c64756",
+                    color: isCorrect ? "var(--mint-dark)" : "#b93b4b",
                     borderColor: isCorrect ? "#9ee2c2" : "#f4b6be",
                   }}
                 >
@@ -135,16 +170,16 @@ export function ChiiResultView({
                     style={{ maxWidth: "100%", height: "auto", borderRadius: 14, border: "2px solid var(--border)" }}
                   />
                 ) : (
-                  <p key={bi} style={{ margin: 0, fontWeight: 800, fontSize: "1rem" }}>
+                  <p key={bi} style={{ margin: 0, fontWeight: 700, fontSize: "1.06rem", lineHeight: 1.5 }}>
                     {b.value}
                   </p>
                 )
               )}
 
-              <div style={{ fontSize: "0.9rem", fontWeight: 700, color: "var(--ink-muted)" }}>
+              <div style={{ fontSize: "0.98rem", fontWeight: 600, color: "var(--ink)", display: "flex", flexDirection: "column", gap: 4 }}>
                 <div>
                   Bạn chọn:{" "}
-                  <strong style={{ color: isCorrect ? "var(--mint-dark)" : "#c64756" }}>
+                  <strong style={{ color: isCorrect ? "var(--mint-dark)" : "#b93b4b" }}>
                     {q.kind === "choice"
                       ? chosenOpt
                         ? `${chosenOpt.label}. ${chosenOpt.content.map((c) => (c.type === "image" ? c.alt : c.value)).join("")}`
@@ -173,6 +208,41 @@ export function ChiiResultView({
           );
         })}
       </div>
+
+      {/* Right rail: Sticky Question Palette (Green = Correct, Red = Wrong) */}
+      <aside className={styles.resultRightRail} aria-label="Danh sách câu hỏi">
+        <div className={styles.sidebar} style={{ position: "static" }}>
+          <div>
+            <h2 style={{ margin: 0, fontSize: "1.12rem", fontWeight: 800 }}>Danh sách câu</h2>
+            <p style={{ margin: "2px 0 0", fontSize: "0.9rem", fontWeight: 600, color: "var(--ink-muted)" }}>
+              Nhấn để cuộn nhanh
+            </p>
+          </div>
+
+          <div className={styles.paletteGrid}>
+            {results.map(({ q, isCorrect }, idx) => (
+              <button
+                key={q.id}
+                type="button"
+                onClick={() => scrollToQuestion(idx + 1)}
+                className={`${styles.paletteBtn} ${isCorrect ? styles.resultPaletteCorrect : styles.resultPaletteWrong}`}
+                aria-label={`Cuộn tới câu ${idx + 1} (${isCorrect ? "đúng" : "sai"})`}
+              >
+                {idx + 1}
+              </button>
+            ))}
+          </div>
+
+          <div className={styles.legend}>
+            <span className={styles.legendItem}>
+              <span className={styles.legendDot} style={{ background: "#2f9e71", borderColor: "#217a56" }} /> Đúng ({correctCount})
+            </span>
+            <span className={styles.legendItem}>
+              <span className={styles.legendDot} style={{ background: "#e05666", borderColor: "#b93b4b" }} /> Sai ({wrongCount})
+            </span>
+          </div>
+        </div>
+      </aside>
     </div>
   );
 }

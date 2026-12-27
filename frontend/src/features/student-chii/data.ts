@@ -60,12 +60,26 @@ export type StudentRoom = {
 
 export type PracticeAttemptSummary = {
   id: string;
+  topicTitle: string;
   createdAt: string;
+  createdAtTs: number;
   level: DifficultyLevel | "ALL";
   totalQuestions: number;
   correctCount: number;
   score: number;
   durationSec: number;
+};
+
+export type PracticeChapterTopic = {
+  id: string;
+  title: string;
+  questionCount: number;
+};
+
+export type PracticeChapter = {
+  id: string;
+  title: string;
+  topics: PracticeChapterTopic[];
 };
 
 export type PracticeSubject = {
@@ -75,6 +89,7 @@ export type PracticeSubject = {
   accent: "pink" | "blue" | "yellow" | "lavender" | "mint";
   totalQuestions: number;
   availableByLevel: Record<DifficultyLevel, number>;
+  chapters: PracticeChapter[];
   topics: { name: string; mastery: number }[];
   recentAttempts: PracticeAttemptSummary[];
 };
@@ -87,7 +102,6 @@ export const CURRENT_STUDENT = {
   username: "hanhnhi2023",
   email: "nhi.dh235802@sis.hust.edu.vn",
   role: "Sinh viên",
-  className: "IT1-02 · K68",
   avatarMood: "happy" as const,
 };
 
@@ -338,6 +352,24 @@ export const STUDENT_ROOMS: StudentRoom[] = [
     attempt: { attemptId: "att-csdl-03", startedAt: "20/12/2026 · 10:00", submittedAt: "20/12/2026 · 10:22", durationUsedMin: 22, answeredCount: 20, correctCount: 18, totalQuestions: 20, score: 9.0, passed: true, released: true },
   },
   {
+    id: "room-hdh-open",
+    code: "HDH-LIVE",
+    name: "Kiểm tra nhanh: Thread & Đồng bộ hóa",
+    subject: "Hệ điều hành",
+    teacher: "ThS. Lê Hoàng Nam",
+    status: "OPEN",
+    durationMin: 25,
+    numQuestions: 6,
+    participants: 31,
+    maxParticipants: 50,
+    openAt: "27/12/2026 · 19:00",
+    openAtTs: ts(2026, 12, 27, 19, 0),
+    closeAt: "28/12/2026 · 23:00",
+    resultPolicy: "IMMEDIATE",
+    passScore: 5.0,
+    accent: "yellow",
+  },
+  {
     id: "room-mmt-th",
     code: "MMT-LAB3",
     name: "Kiểm tra thực hành Socket & TCP",
@@ -354,6 +386,42 @@ export const STUDENT_ROOMS: StudentRoom[] = [
     resultPolicy: "AFTER_ROOM_CLOSE",
     passScore: 5.0,
     accent: "blue",
+  },
+  {
+    id: "room-csdl-open",
+    code: "DB-LIVE",
+    name: "Thực hành Transaction & Locking",
+    subject: "Cơ sở dữ liệu",
+    teacher: "TS. Phạm Đức Hùng",
+    status: "OPEN",
+    durationMin: 35,
+    numQuestions: 6,
+    participants: 40,
+    maxParticipants: 50,
+    openAt: "27/12/2026 · 21:00",
+    openAtTs: ts(2026, 12, 27, 21, 0),
+    closeAt: "28/12/2026 · 23:30",
+    resultPolicy: "IMMEDIATE",
+    passScore: 5.0,
+    accent: "mint",
+  },
+  {
+    id: "room-attt-open",
+    code: "SEC-LIVE",
+    name: "Kiểm tra TLS 1.3 & Bảo mật phiên",
+    subject: "An toàn thông tin",
+    teacher: "ThS. Vũ Mai Hương",
+    status: "OPEN",
+    durationMin: 20,
+    numQuestions: 6,
+    participants: 26,
+    maxParticipants: 50,
+    openAt: "27/12/2026 · 21:45",
+    openAtTs: ts(2026, 12, 27, 21, 45),
+    closeAt: "28/12/2026 · 23:59",
+    resultPolicy: "IMMEDIATE",
+    passScore: 5.0,
+    accent: "lavender",
   },
   {
     id: "room-lpm-gk",
@@ -509,6 +577,41 @@ export const PRACTICE_SUBJECTS: PracticeSubject[] = [
     accent: "pink",
     totalQuestions: 120,
     availableByLevel: { EASY: 45, MEDIUM: 50, HARD: 25 },
+    chapters: [
+      {
+        id: "ch-lpm-1",
+        title: "Chương 1: Tổng quan về Socket & Giao tiếp mạng",
+        topics: [
+          { id: "t-lpm-1-1", title: "1. Khái niệm socket và mô hình client-server", questionCount: 15 },
+          { id: "t-lpm-1-2", title: "2. TCP socket vs UDP socket", questionCount: 18 },
+          { id: "t-lpm-1-3", title: "3. Vòng đời kết nối & xử lý lỗi socket", questionCount: 12 },
+        ],
+      },
+      {
+        id: "ch-lpm-2",
+        title: "Chương 2: Framing luồng byte & Giao thức ứng dụng",
+        topics: [
+          { id: "t-lpm-2-1", title: "1. Vấn đề tách gói và dính gói trên TCP", questionCount: 16 },
+          { id: "t-lpm-2-2", title: "2. Length-prefix framing và header nhị phân", questionCount: 14 },
+        ],
+      },
+      {
+        id: "ch-lpm-3",
+        title: "Chương 3: I/O Multiplexing & Non-blocking",
+        topics: [
+          { id: "t-lpm-3-1", title: "1. So sánh đa luồng với poll / epoll", questionCount: 15 },
+          { id: "t-lpm-3-2", title: "2. Hàng đợi ghi & quản lý EPOLLOUT", questionCount: 12 },
+        ],
+      },
+      {
+        id: "ch-lpm-4",
+        title: "Chương 4: HTTP/1.1, SSE & Đồng bộ thời gian",
+        topics: [
+          { id: "t-lpm-4-1", title: "1. Đẩy sự kiện thời gian thực với SSE", questionCount: 10 },
+          { id: "t-lpm-4-2", title: "2. Đồng bộ đồng hồ server & chống gian lận", questionCount: 8 },
+        ],
+      },
+    ],
     topics: [
       { name: "TCP / UDP Socket", mastery: 86 },
       { name: "Framing luồng byte", mastery: 78 },
@@ -516,8 +619,8 @@ export const PRACTICE_SUBJECTS: PracticeSubject[] = [
       { name: "HTTP/1.1 & SSE", mastery: 84 },
     ],
     recentAttempts: [
-      { id: "pr-lpm-1", createdAt: "26/12/2026 · 21:15", level: "MEDIUM", totalQuestions: 5, correctCount: 4, score: 8.0, durationSec: 210 },
-      { id: "pr-lpm-2", createdAt: "23/12/2026 · 19:40", level: "EASY", totalQuestions: 5, correctCount: 5, score: 10.0, durationSec: 145 },
+      { id: "pr-lpm-1", topicTitle: "2. Length-prefix framing và header nhị phân", createdAt: "26/12/2026 · 21:15", createdAtTs: ts(2026, 12, 26, 21, 15), level: "MEDIUM", totalQuestions: 6, correctCount: 5, score: 8.33, durationSec: 210 },
+      { id: "pr-lpm-2", topicTitle: "1. Khái niệm socket và mô hình client-server", createdAt: "23/12/2026 · 19:40", createdAtTs: ts(2026, 12, 23, 19, 40), level: "EASY", totalQuestions: 6, correctCount: 6, score: 10.0, durationSec: 145 },
     ],
   },
   {
@@ -527,13 +630,53 @@ export const PRACTICE_SUBJECTS: PracticeSubject[] = [
     accent: "blue",
     totalQuestions: 95,
     availableByLevel: { EASY: 35, MEDIUM: 40, HARD: 20 },
+    chapters: [
+      {
+        id: "ch-mmt-1",
+        title: "Chương 1: Tổng quan về mạng máy tính và truyền thông",
+        topics: [
+          { id: "t-mmt-1-1", title: "1. Khái niệm cơ bản về mạng máy tính", questionCount: 12 },
+          { id: "t-mmt-1-2", title: "2. Chuyển mạch gói và chuyển mạch kênh", questionCount: 10 },
+          { id: "t-mmt-1-3", title: "3. Kiến trúc phân tầng", questionCount: 10 },
+        ],
+      },
+      {
+        id: "ch-mmt-2",
+        title: "Chương 2: Tầng vật lý",
+        topics: [
+          { id: "t-mmt-2-1", title: "1. Tín hiệu và băng thông", questionCount: 10 },
+        ],
+      },
+      {
+        id: "ch-mmt-3",
+        title: "Chương 3: Tầng liên kết dữ liệu",
+        topics: [
+          { id: "t-mmt-3-1", title: "1. Phát hiện lỗi CRC & Ethernet", questionCount: 12 },
+        ],
+      },
+      {
+        id: "ch-mmt-4",
+        title: "Chương 4: Tầng liên mạng",
+        topics: [
+          { id: "t-mmt-4-1", title: "1. Chia địa chỉ IP / CIDR", questionCount: 15 },
+          { id: "t-mmt-4-2", title: "2. Định tuyến gói tin", questionCount: 10 },
+        ],
+      },
+      {
+        id: "ch-mmt-5",
+        title: "Chương 5: Tầng giao vận",
+        topics: [
+          { id: "t-mmt-5-1", title: "1. Kiểm soát luồng & tắc nghẽn TCP", questionCount: 16 },
+        ],
+      },
+    ],
     topics: [
       { name: "Chia địa chỉ IP / CIDR", mastery: 90 },
       { name: "Kiểm soát tắc nghẽn TCP", mastery: 68 },
       { name: "DNS & HTTP", mastery: 82 },
     ],
     recentAttempts: [
-      { id: "pr-mmt-1", createdAt: "25/12/2026 · 16:05", level: "HARD", totalQuestions: 5, correctCount: 3, score: 6.0, durationSec: 320 },
+      { id: "pr-mmt-1", topicTitle: "1. Chia địa chỉ IP / CIDR", createdAt: "25/12/2026 · 16:05", createdAtTs: ts(2026, 12, 25, 16, 5), level: "HARD", totalQuestions: 6, correctCount: 4, score: 6.67, durationSec: 320 },
     ],
   },
   {
@@ -543,13 +686,38 @@ export const PRACTICE_SUBJECTS: PracticeSubject[] = [
     accent: "yellow",
     totalQuestions: 88,
     availableByLevel: { EASY: 30, MEDIUM: 38, HARD: 20 },
+    chapters: [
+      {
+        id: "ch-hdh-1",
+        title: "Chương 1: Tiến trình và luồng",
+        topics: [
+          { id: "t-hdh-1-1", title: "1. Process vs Thread", questionCount: 18 },
+          { id: "t-hdh-1-2", title: "2. Lập lịch CPU", questionCount: 16 },
+        ],
+      },
+      {
+        id: "ch-hdh-2",
+        title: "Chương 2: Đồng bộ hóa & Deadlock",
+        topics: [
+          { id: "t-hdh-2-1", title: "1. Mutex, Semaphore & Race condition", questionCount: 20 },
+          { id: "t-hdh-2-2", title: "2. Phòng tránh và phát hiện Deadlock", questionCount: 16 },
+        ],
+      },
+      {
+        id: "ch-hdh-3",
+        title: "Chương 3: Hệ thống tệp & File Descriptor",
+        topics: [
+          { id: "t-hdh-3-1", title: "1. Quản lý File Descriptor trong Linux", questionCount: 18 },
+        ],
+      },
+    ],
     topics: [
       { name: "Thread & Concurrency", mastery: 74 },
       { name: "Deadlock & Mutex", mastery: 65 },
       { name: "File Descriptor", mastery: 88 },
     ],
     recentAttempts: [
-      { id: "pr-hdh-1", createdAt: "21/12/2026 · 10:20", level: "MEDIUM", totalQuestions: 5, correctCount: 4, score: 8.0, durationSec: 255 },
+      { id: "pr-hdh-1", topicTitle: "1. Mutex, Semaphore & Race condition", createdAt: "21/12/2026 · 10:20", createdAtTs: ts(2026, 12, 21, 10, 20), level: "MEDIUM", totalQuestions: 6, correctCount: 5, score: 8.33, durationSec: 255 },
     ],
   },
   {
@@ -559,13 +727,31 @@ export const PRACTICE_SUBJECTS: PracticeSubject[] = [
     accent: "mint",
     totalQuestions: 110,
     availableByLevel: { EASY: 42, MEDIUM: 46, HARD: 22 },
+    chapters: [
+      {
+        id: "ch-csdl-1",
+        title: "Chương 1: Mô hình quan hệ & SQL",
+        topics: [
+          { id: "t-csdl-1-1", title: "1. Khóa chính, khóa ngoại & ràng buộc UNIQUE", questionCount: 25 },
+          { id: "t-csdl-1-2", title: "2. JOIN, Group By và truy vấn con", questionCount: 25 },
+        ],
+      },
+      {
+        id: "ch-csdl-2",
+        title: "Chương 2: Transaction & Tối ưu hóa",
+        topics: [
+          { id: "t-csdl-2-1", title: "1. Tính chất ACID và mức cô lập", questionCount: 30 },
+          { id: "t-csdl-2-2", title: "2. Index và tối ưu truy vấn", questionCount: 30 },
+        ],
+      },
+    ],
     topics: [
       { name: "Truy vấn SQL", mastery: 92 },
       { name: "Transaction & Lock", mastery: 80 },
       { name: "Chuẩn hóa & Ràng buộc", mastery: 85 },
     ],
     recentAttempts: [
-      { id: "pr-csdl-1", createdAt: "20/12/2026 · 09:10", level: "EASY", totalQuestions: 5, correctCount: 5, score: 10.0, durationSec: 130 },
+      { id: "pr-csdl-1", topicTitle: "1. Khóa chính, khóa ngoại & ràng buộc UNIQUE", createdAt: "20/12/2026 · 09:10", createdAtTs: ts(2026, 12, 20, 9, 10), level: "EASY", totalQuestions: 6, correctCount: 6, score: 10.0, durationSec: 130 },
     ],
   },
   {
@@ -575,6 +761,24 @@ export const PRACTICE_SUBJECTS: PracticeSubject[] = [
     accent: "lavender",
     totalQuestions: 76,
     availableByLevel: { EASY: 28, MEDIUM: 30, HARD: 18 },
+    chapters: [
+      {
+        id: "ch-attt-1",
+        title: "Chương 1: Mật mã học ứng dụng",
+        topics: [
+          { id: "t-attt-1-1", title: "1. Mã hóa AES-256-GCM và HMAC", questionCount: 26 },
+          { id: "t-attt-1-2", title: "2. Băm mật khẩu an toàn với bcrypt", questionCount: 20 },
+        ],
+      },
+      {
+        id: "ch-attt-2",
+        title: "Chương 2: Bảo mật ứng dụng web & phiên",
+        topics: [
+          { id: "t-attt-2-1", title: "1. TLS 1.3 & Cookie HttpOnly/SameSite", questionCount: 16 },
+          { id: "t-attt-2-2", title: "2. Phòng chống CSRF & XSS", questionCount: 14 },
+        ],
+      },
+    ],
     topics: [
       { name: "Mã hóa đối xứng & HMAC", mastery: 76 },
       { name: "Xác thực & Phiên", mastery: 83 },
