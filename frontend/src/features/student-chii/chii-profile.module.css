@@ -1,0 +1,152 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.card {
+  background: #fff;
+  border: 2px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.avatarBig {
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  background: var(--yellow-soft);
+  border: 3px solid #f4d370;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.subTabs {
+  display: inline-flex;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 999px;
+  background: var(--bg-cream);
+  border: 2px solid var(--border);
+  align-self: flex-start;
+}
+
+.subTab {
+  padding: 8px 18px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: var(--ink-muted);
+}
+
+.subTabActive {
+  background: var(--pink);
+  color: #fff;
+  box-shadow: 0 3px 0 #de5e81;
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.label {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.input {
+  padding: 11px 16px;
+  border-radius: 16px;
+  border: 2px solid var(--border-strong);
+  background: var(--bg-cream);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.input:focus {
+  border-color: var(--pink);
+  background: #fff;
+  outline: none;
+}
+
+.input[readonly] {
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
+.notice {
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--mint-soft);
+  border: 2px solid #9ee2c2;
+  color: var(--mint-dark);
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+
+.error {
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--danger-soft);
+  border: 2px solid #f4b6be;
+  color: #c64756;
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+
+.authPage {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.authCard {
+  width: 100%;
+  max-width: 440px;
+  background: #fff;
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+  padding: 32px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.authBrand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .formGrid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,9 +1,7 @@
-import { PageLoading } from "@/components/ui/PageLoading";
-import { Suspense } from "react";
-import { Rooms } from "@/features/student/Portal";
+import { RoomsGrid } from "@/features/student-chii/RoomsGrid";
 
 export const metadata = { title: "Phòng thi" };
 
 export default function Page() {
-  return <Suspense fallback={<PageLoading />}><Rooms /></Suspense>;
+  return <RoomsGrid />;
 }

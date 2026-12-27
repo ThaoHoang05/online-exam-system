@@ -1,9 +1,7 @@
-import { PageLoading } from "@/components/ui/PageLoading";
-import { Suspense } from "react";
-import { Auth } from "@/features/student/Auth";
+import { ChiiAuth } from "@/features/student-chii/ChiiAuth";
 
 export const metadata = { title: "Đăng nhập" };
 
 export default function Page() {
-  return <Suspense fallback={<PageLoading />}><Auth /></Suspense>;
+  return <ChiiAuth mode="login" />;
 }
