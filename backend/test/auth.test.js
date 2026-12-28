@@ -22,12 +22,15 @@ test('sai mat khau: dem trong cua so 15 phut, lan thu 5 thi khoa 15 phut', () =>
 });
 
 test('chan theo trang thai dang nhap', () => {
-  assert.equal(gateError(null, MSG.AUTH_LOGIN), null);
-  assert.equal(gateError(null, MSG.AUTH_LOGOUT), 'UNAUTHENTICATED');
-  assert.equal(gateError(null, 0x30), 'UNAUTHENTICATED');
-  assert.equal(gateError({ mustChange: true }, 0x30), 'PASSWORD_CHANGE_REQUIRED');
-  assert.equal(gateError({ mustChange: true }, MSG.AUTH_LOGIN), 'PASSWORD_CHANGE_REQUIRED');
-  assert.equal(gateError({ mustChange: true }, MSG.AUTH_CHANGE_PW), null);
-  assert.equal(gateError({ mustChange: true }, MSG.AUTH_LOGOUT), null);
-  assert.equal(gateError({ mustChange: false }, 0x30), null);
+  const gate = (auth, type, expired = false) => gateError({ auth, expired }, type);
+  for (const type of [MSG.AUTH_LOGIN, MSG.AUTH_RESUME]) assert.equal(gate(null, type), null);
+  assert.equal(gate(null, MSG.AUTH_LOGOUT), 'UNAUTHENTICATED');
+  assert.equal(gate(null, 0x30), 'UNAUTHENTICATED');
+  assert.equal(gate(null, 0x30, true), 'SESSION_EXPIRED');
+  assert.equal(gate(null, MSG.AUTH_LOGIN, true), null);
+  assert.equal(gate({ mustChange: true }, 0x30), 'PASSWORD_CHANGE_REQUIRED');
+  assert.equal(gate({ mustChange: true }, MSG.AUTH_LOGIN), 'PASSWORD_CHANGE_REQUIRED');
+  assert.equal(gate({ mustChange: true }, MSG.AUTH_CHANGE_PW), null);
+  assert.equal(gate({ mustChange: true }, MSG.AUTH_LOGOUT), null);
+  assert.equal(gate({ mustChange: false }, 0x30), null);
 });
