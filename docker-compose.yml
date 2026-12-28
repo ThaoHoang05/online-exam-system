@@ -1,0 +1,23 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: exam
+      POSTGRES_DB: exam
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env first}
+      ADMIN_LOGIN: ${ADMIN_LOGIN:?copy .env.example to .env first}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?copy .env.example to .env first}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Postgres chỉ chạy các file này (theo thứ tự tên) khi volume pgdata còn trống
+      - ./database/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # -h 127.0.0.1: lúc đang chạy migrations server chỉ nghe Unix socket, nên chưa bị coi là sẵn sàng
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "exam", "-d", "exam"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  pgdata:
