@@ -1,9 +1,11 @@
 'use strict';
+// Phải đặt trước khi thread pool của libuv chạy (bcrypt băm trong pool này, mặc định chỉ 4 luồng)
+process.env.UV_THREADPOOL_SIZE ??= String(require('node:os').availableParallelism());
 /*
- * Backend nghiệp vụ (bản khung của bước 7). Nghe trên Unix domain socket,
+ * Backend nghiệp vụ. Nghe trên Unix domain socket,
  * chỉ gateway C kết nối vào. Sau này chạy trong Electron main (Server Console).
  *
- *   node backend/backend.js [--socket /tmp/exam-backend.sock]
+ *   node --env-file=.env backend/backend.js [--socket /tmp/exam-backend.sock]
  *
  * Gateway -> backend:
  *   - yêu cầu của client: type = loại của client, corrId = ipcId do gateway cấp,
@@ -13,23 +15,44 @@
  *   - trả lời: type = loại trả lời cho client, corrId = đúng ipcId, payload = body
  *   - IPC_SEND (corrId 0): đẩy một frame tới client connId bất kỳ lúc nào
  *
- * EXAM_TEST=1 bật thêm hai lệnh để kiểm thử: body.delayMs (trả lời chậm), body.pushAll (đẩy NOTICE cho mọi client).
+ * Kết nối chưa đăng nhập chỉ gửi được AUTH_LOGIN, AUTH_RESUME (HELLO, PING do gateway tự trả lời); xem auth.js.
+ *
+ * EXAM_TEST=1 (chỉ để kiểm thử): gửi ECHO không cần đăng nhập, không bắt buộc có DATABASE_URL, và bật
+ * hai lệnh trong ECHO: body.delayMs (trả lời chậm), body.pushAll (đẩy NOTICE cho mọi client).
  */
 const fs = require('node:fs');
 const net = require('node:net');
+const { Pool } = require('pg');
 const { MSG, IPC_MAX_PAYLOAD, encodeFrame, FrameDecoder } = require('./frame');
+const { createAuth } = require('./auth');
 
 const args = process.argv.slice(2);
 const socketArg = args.indexOf('--socket');
 const socketPath = socketArg >= 0 && args[socketArg + 1] ? args[socketArg + 1] : '/tmp/exam-backend.sock';
 const TEST_MODE = process.env.EXAM_TEST === '1';
 
-const clients = new Map();   // connId -> { ip, since }
+if (!process.env.DATABASE_URL && !TEST_MODE) {
+  console.error('DATABASE_URL is not set. Run: node --env-file=.env backend/backend.js');
+  process.exit(1);
+}
+
+const idleSeconds = Number(process.env.SESSION_IDLE_SECONDS || 1800);
+if (!(idleSeconds > 0)) {
+  console.error('SESSION_IDLE_SECONDS must be a positive number');
+  process.exit(1);
+}
+
+const clients = new Map();   // connId -> conn, xem auth.js
 let gateway = null;          // socket tới gateway (chỉ một)
 
 function log(...a) {
   console.log(new Date().toISOString(), ...a);
 }
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 });
+pool.on('error', (e) => log('database connection lost:', e.message));   // không bắt thì cả backend sập
+const auth = createAuth({ pool, push: pushTo, log, idleMs: idleSeconds * 1000 });
+setInterval(auth.sweep, 60 * 1000);
 
 function send(type, corrId, obj) {
   if (!gateway) return;
@@ -47,26 +70,48 @@ function pushTo(connId, type, obj) {
 }
 
 function handleRequest(f) {
-  let msg;
+  // Gateway ghép payload thô của client vào giữa {"connId":N,"body": và }. Phải parse riêng phần body:
+  // parse cả gói thì client gửi  1,"connId":5  sẽ mạo danh được kết nối số 5.
+  const text = f.payload.toString('utf8');
+  const head = /^\{"connId":(\d+),"body":/.exec(text);
+  let body;
   try {
-    msg = JSON.parse(f.payload.toString('utf8'));
+    body = JSON.parse(text.slice(head[0].length, -1));
   } catch {
     return send(MSG.ERROR, f.corrId, { code: 'BAD_REQUEST', detail: 'payload is not JSON' });
   }
-  const { connId, body } = msg;
+  const connId = Number(head[1]);
+  const conn = clients.get(connId);
+  if (!conn) return;   // kết nối đã đóng
 
-  switch (f.type) {
+  // Gateway nối lại trong lúc đang xử lý thì ipcId cũ không còn nghĩa: bỏ trả lời, tránh đưa token nhầm người
+  const from = gateway;
+  const reply = (type, obj) => { if (gateway === from) send(type, f.corrId, obj); };
+  // Mỗi kết nối xử lý lần lượt: lệnh gửi liền sau đăng nhập phải thấy kết quả đăng nhập
+  conn.queue = conn.queue.then(() => dispatch(conn, f.type, body, reply)).catch((e) => {
+    log('request failed:', e.message);
+    reply(MSG.ERROR, { code: 'SERVICE_UNAVAILABLE' });
+  });
+}
+
+async function dispatch(conn, type, body, reply) {
+  if (conn.closed) return;
+  const denied = await auth.check(conn, type);
+  if (denied && !(TEST_MODE && type === MSG.ECHO)) return reply(MSG.ERROR, { code: denied });
+  if (auth.handles(type)) return auth.handle(conn, type, body, reply);
+
+  switch (type) {
     case MSG.ECHO: {
       if (TEST_MODE && body && typeof body.pushAll === 'string') {
-        for (const id of clients.keys()) pushTo(id, MSG.NOTICE, { text: body.pushAll, from: connId });
+        for (const id of clients.keys()) pushTo(id, MSG.NOTICE, { text: body.pushAll, from: conn.connId });
       }
-      const reply = () => send(MSG.ECHO_OK, f.corrId, body === undefined ? null : body);
-      if (TEST_MODE && body && Number.isInteger(body.delayMs)) setTimeout(reply, body.delayMs);
-      else reply();
+      const echo = () => reply(MSG.ECHO_OK, body);
+      if (TEST_MODE && body && Number.isInteger(body.delayMs)) setTimeout(echo, body.delayMs);
+      else echo();
       return;
     }
     default:
-      return send(MSG.ERROR, f.corrId, { code: 'UNKNOWN_TYPE' });
+      return reply(MSG.ERROR, { code: 'UNKNOWN_TYPE' });
   }
 }
 
@@ -74,12 +119,14 @@ function handleFrame(f) {
   switch (f.type) {
     case MSG.IPC_CONN_OPEN: {
       const { connId, ip } = JSON.parse(f.payload.toString('utf8'));
-      clients.set(connId, { ip, since: Date.now() });
+      clients.set(connId, auth.open(connId, ip));
       log(`client #${connId} ${ip} online (total ${clients.size})`);
       return;
     }
     case MSG.IPC_CONN_CLOSE: {
       const { connId, reason } = JSON.parse(f.payload.toString('utf8'));
+      const conn = clients.get(connId);
+      if (conn) auth.close(conn);
       clients.delete(connId);
       log(`client #${connId} offline: ${reason} (total ${clients.size})`);
       return;
@@ -98,8 +145,7 @@ const server = net.createServer((sock) => {
     sock.destroy();
     return;
   }
-  gateway = sock;
-  clients.clear();   // gateway sẽ gửi lại IPC_CONN_OPEN cho mọi client đang mở
+  gateway = sock;   // clients đang rỗng; gateway sẽ gửi lại IPC_CONN_OPEN cho mọi client đang mở
   log('gateway connected');
   const decoder = new FrameDecoder(IPC_MAX_PAYLOAD);
 
@@ -117,6 +163,8 @@ const server = net.createServer((sock) => {
   sock.on('close', () => {
     log('gateway disconnected');
     if (gateway === sock) gateway = null;
+    // connId bắt đầu lại từ 1 nếu gateway khởi động lại: phiên không được trỏ tới connId cũ
+    for (const conn of clients.values()) auth.close(conn);
     clients.clear();
   });
   sock.on('error', (e) => log('gateway socket error:', e.message));

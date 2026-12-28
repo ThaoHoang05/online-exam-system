@@ -18,8 +18,19 @@ const MSG = Object.freeze({
   ECHO: 0x05, ECHO_OK: 0x06,
   BYE: 0x07, BYE_OK: 0x08,
   NOTICE: 0x09,
+  AUTH_LOGIN: 0x10, AUTH_LOGIN_OK: 0x11,
+  AUTH_LOGOUT: 0x12, AUTH_LOGOUT_OK: 0x13,
+  AUTH_CHANGE_PW: 0x14, AUTH_CHANGE_PW_OK: 0x15,
+  AUTH_RESUME: 0x16, AUTH_RESUME_OK: 0x17,
   ERROR: 0x7f,
   IPC_SEND: 0x50, IPC_CONN_OPEN: 0x51, IPC_CONN_CLOSE: 0x52,
+});
+
+// Dải mã loại thông điệp, khớp với frame.h (xem bảng ở đó)
+const RANGE = Object.freeze({
+  BIZ_FIRST: 0x10, BIZ_LAST: 0x4f,     // yêu cầu nghiệp vụ
+  IPC_FIRST: 0x50, IPC_LAST: 0x5f,     // chỉ gateway <-> backend
+  PUSH_FIRST: 0x60, PUSH_LAST: 0x7e,   // backend đẩy xuống client, corrId 0
 });
 
 /** Đóng gói một frame. payload: Buffer hoặc string (UTF-8). */
@@ -74,4 +85,4 @@ class FrameDecoder {
   }
 }
 
-module.exports = { MSG, HEADER_SIZE, CLIENT_MAX_PAYLOAD, IPC_MAX_PAYLOAD, encodeFrame, FrameDecoder };
+module.exports = { MSG, RANGE, HEADER_SIZE, CLIENT_MAX_PAYLOAD, IPC_MAX_PAYLOAD, encodeFrame, FrameDecoder };

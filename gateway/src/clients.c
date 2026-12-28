@@ -126,11 +126,10 @@ void clientsAccept(int listenFd){
 /** HELLO, PING, BYE thuộc về kết nối nên gateway tự trả lời; mọi loại khác chuyển cho backend. */
 static void handleFrame(struct Conn *c, const struct Frame *f){
     char json[128];
-    int shown = f->payloadLen > 80 ? 80 : (int)f->payloadLen;
 
-    printf("#%llu <- %s corrId=%u len=%zu %.*s%s\n", (unsigned long long)c->id,
-           frameTypeName(f->type), f->corrId, f->payloadLen,
-           shown, f->payload, f->payloadLen > 80 ? "..." : "");
+    /* Không in payload: có thể chứa mật khẩu, token hoặc đáp án */
+    printf("#%llu <- %s(0x%02x) corrId=%u len=%zu\n", (unsigned long long)c->id,
+           frameTypeName(f->type), f->type, f->corrId, f->payloadLen);
 
     switch(f->type){
         case MSG_HELLO:

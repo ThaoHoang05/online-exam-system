@@ -31,7 +31,8 @@ Cần `gcc`, `make`, Node.js ≥ 18 (cho backend và `node --test`) và Python 3
 cd gateway
 make                                  # build server, client, test_frame
 
-node ../backend/backend.js &          # backend, mặc định nghe /tmp/exam-backend.sock
+(cd ../backend && npm ci)             # một lần, cài pg và bcrypt
+node --env-file=../.env ../backend/backend.js &   # backend, mặc định nghe /tmp/exam-backend.sock
 ./server 5500                         # gateway nghe cổng 5500
 ./client 127.0.0.1 5500               # client dòng lệnh để thử bằng tay
 
@@ -50,7 +51,7 @@ Tham số của `server`:
 | `-b PATH` | `/tmp/exam-backend.sock` | Unix socket của backend |
 | `PORT` | (bắt buộc) | Cổng TCP để nghe |
 
-Lệnh trong `client`: gõ chữ bất kỳ thì gửi `ECHO`, `/ping` gửi `PING`, `/bad` gửi một loại lạ, `Exit` (hoặc Ctrl+D) gửi `BYE`. Client tự gửi `PING` mỗi 10 giây.
+Lệnh trong `client`: gõ chữ bất kỳ thì gửi `ECHO` (backend phải chạy với `EXAM_TEST=1`, vì `client` không đăng nhập được), `/ping` gửi `PING`, `/bad` gửi một loại lạ, `Exit` (hoặc Ctrl+D) gửi `BYE`. Client tự gửi `PING` mỗi 10 giây.
 
 ## 2. Cấu trúc thư mục
 
@@ -144,7 +145,15 @@ Mọi thông điệp, cả client ↔ gateway lẫn gateway ↔ backend, đều 
 | `0x06` | ECHO_OK | B → C | đúng payload đã gửi |
 | `0x07` | BYE | C → G | `{}` |
 | `0x08` | BYE_OK | G → C | `{}`, gửi xong thì gateway đóng |
-| `0x09` | NOTICE | B → C | thông báo đẩy xuống, `corrId = 0` |
+| `0x09` | NOTICE | B → C | thông báo đẩy xuống, `corrId = 0`. `{"kind":"SESSION_REVOKED","reason":"NEW_LOGIN"}`; `reason` còn có thể là `PASSWORD_CHANGED`, `ACCOUNT_LOCKED`, `ROLE_CHANGED`, `EXPIRED` |
+| `0x10` | AUTH_LOGIN | C → B | `{"login":"...","password":"..."}`, `login` là tên đăng nhập hoặc email |
+| `0x11` | AUTH_LOGIN_OK | B → C | `{"token","user":{"id","loginName","displayName","role"},"mustChangePassword","expiresAt"}` |
+| `0x12` | AUTH_LOGOUT | C → B | `{}` |
+| `0x13` | AUTH_LOGOUT_OK | B → C | `{}` |
+| `0x14` | AUTH_CHANGE_PW | C → B | `{"currentPassword","newPassword"}` |
+| `0x15` | AUTH_CHANGE_PW_OK | B → C | `{}`, mọi phiên đã bị thu hồi, phải đăng nhập lại |
+| `0x16` | AUTH_RESUME | C → B | `{"token":"..."}`, vào lại phiên cũ sau khi nối lại |
+| `0x17` | AUTH_RESUME_OK | B → C | như AUTH_LOGIN_OK nhưng không có `token` |
 | `0x7F` | ERROR | G/B → C | `{"code":"..."}` |
 | `0x50` | IPC_SEND | B → G | `connId` (8 byte) + `type` (1 byte) + body: đẩy frame tới một client |
 | `0x51` | IPC_CONN_OPEN | G → B | `{"connId":N,"ip":"..."}` |
@@ -171,7 +180,28 @@ Các mã lỗi gateway trả về:
 | `BUSY` | Cả 4096 ô chờ của gateway đã đầy |
 | `FORBIDDEN_TYPE` | Client gửi loại trong dải IPC `0x50`–`0x5F` |
 
-Backend có thể trả thêm `UNKNOWN_TYPE` hoặc `BAD_REQUEST`.
+Backend có thể trả thêm:
+
+| `code` | Khi nào |
+|---|---|
+| `BAD_REQUEST`, `UNKNOWN_TYPE` | Payload không phải JSON hoặc thiếu trường; loại chưa có xử lý |
+| `UNAUTHENTICATED` | Chưa đăng nhập mà gửi loại khác `HELLO`, `PING`, `BYE`, `AUTH_LOGIN`, `AUTH_RESUME` |
+| `SESSION_EXPIRED` | Phiên quá `SESSION_IDLE_SECONDS` (mặc định 1800) không thao tác, hoặc token lạ |
+| `SESSION_REVOKED` | `AUTH_RESUME` với phiên đã bị thu hồi; kèm `reason` |
+| `PASSWORD_CHANGE_REQUIRED` | Còn mật khẩu ban đầu: chỉ được `AUTH_CHANGE_PW`, `AUTH_LOGOUT` |
+| `INVALID_CREDENTIALS` | Sai tên hoặc sai mật khẩu (không phân biệt) |
+| `TEMP_LOCKED` | Sai 5 lần trong 15 phút; kèm `retryAfterSeconds` |
+| `ACCOUNT_LOCKED` | Đúng mật khẩu nhưng tài khoản bị admin khóa |
+| `WRONG_CURRENT_PASSWORD`, `WEAK_PASSWORD`, `SAME_PASSWORD`, `IN_EXAM` | Đổi mật khẩu bị từ chối |
+| `SERVICE_UNAVAILABLE` | Không nối được CSDL |
+
+**Client nối lại như thế nào** (cho CV-16):
+
+- Giữ `token` trong bộ nhớ của Electron main. TCP nối lại xong thì gửi `HELLO` rồi `AUTH_RESUME`.
+- Backend khởi động lại thì TCP tới gateway **vẫn mở**, nhưng backend không còn biết kết nối này là ai. Dấu hiệu: đang có token mà nhận `UNAUTHENTICATED`. Khi đó gửi `AUTH_RESUME` trên chính kết nối đó rồi gửi lại lệnh.
+- Nhận `SESSION_EXPIRED`, `SESSION_REVOKED` hoặc `NOTICE SESSION_REVOKED`: xóa token, dừng tự nối lại, về màn đăng nhập.
+- `SERVICE_UNAVAILABLE` hoặc `TIMEOUT` khi `AUTH_RESUME`: giữ token, chờ rồi thử lại.
+- `PING` và `AUTH_RESUME` không gia hạn phiên; mọi lệnh khác thì có.
 
 ## 5. Gateway làm như thế nào
 
@@ -313,7 +343,8 @@ Bộ đệm đọc và hàng đợi ghi được **trả RAM khi rỗng**, nên 
 `make test` chạy bốn bước:
 
 1. **`./test_frame`**: unit test `frame.c` với gói tách từng byte, hai frame dính nhau, `length` giả (quá lớn, quá nhỏ), payload rỗng, big-endian, biên 1 MB.
-2. **`node --test ../backend/test/*.test.js`**: unit test bộ cắt frame của backend.
+2. **`node --test ../backend/test/*.test.js`**: unit test của backend. Nếu có biến `DATABASE_URL` thì chạy thêm kiểm thử đăng nhập qua gateway thật, trên một CSDL tạm tự tạo và tự xóa; không có thì bỏ qua phần này:
+   `node --env-file=../.env --test ../backend/test/*.test.js`
 3. **`python3 test/test_server.py ./server 5700`**: tự bật backend (`EXAM_TEST=1`) và gateway, chạy 40 kịch bản:
    - giao thức: HELLO/PING, gói dính, gói tách, loại lạ, payload 512 KB, BYE, `length` giả;
    - tải và giới hạn: 300 client, client 301 bị từ chối, giới hạn theo IP, client đọc chậm (20.000 frame), client không đọc;
