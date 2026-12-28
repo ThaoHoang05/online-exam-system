@@ -33,7 +33,7 @@ Mọi lệnh bắt đầu từ thư mục gốc của repo.
 **1. Cài đặt** (một lần)
 
 ```bash
-cp .env.example .env          # mở .env, đổi các mật khẩu, chỉ dùng chữ và số
+cp backend/.env.example .env          # mở .env, đổi các mật khẩu, chỉ dùng chữ và số
 (cd backend && npm ci)
 (cd gateway && make)
 ```

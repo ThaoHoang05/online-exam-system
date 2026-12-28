@@ -8,7 +8,7 @@ PostgreSQL chạy trên máy, thư viện `pg`, kết nối qua `DATABASE_URL`. 
 
 ```bash
 cd backend && npm ci && cd ..
-cp .env.example .env        # PowerShell: Copy-Item .env.example .env
+cp backend/.env.example .env        # PowerShell: Copy-Item backend/.env.example .env
 ```
 
 Mở `.env`, đổi các mật khẩu, chỉ dùng chữ và số.
