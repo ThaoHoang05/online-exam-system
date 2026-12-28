@@ -1,32 +1,39 @@
 # PostgreSQL schema migrations
 
 These migrations define the first database schema for the online exam system.
-They target PostgreSQL 13+ and use standard PostgreSQL features available in
-Supabase. The database can be hosted locally or by Supabase; the schema does not
-depend on Supabase Auth or its client APIs.
+They run on a local PostgreSQL 17 in Docker (`docker-compose.yml` at the repo root).
 
-## Apply migrations
+## Start the database
 
-Use a PostgreSQL database and `psql`. Apply each file once, in filename order:
+From the repo root:
 
-```powershell
-$env:PGPASSWORD = "<database-password>"
-psql -h <host> -p <port> -U <user> -d <database> -v ON_ERROR_STOP=1 --single-transaction -f database/migrations/001_identity_and_catalog.sql
-psql -h <host> -p <port> -U <user> -d <database> -v ON_ERROR_STOP=1 --single-transaction -f database/migrations/002_question_bank.sql
-psql -h <host> -p <port> -U <user> -d <database> -v ON_ERROR_STOP=1 --single-transaction -f database/migrations/003_exam_blueprints_and_rooms.sql
-psql -h <host> -p <port> -U <user> -d <database> -v ON_ERROR_STOP=1 --single-transaction -f database/migrations/004_attempts_and_answers.sql
-psql -h <host> -p <port> -U <user> -d <database> -v ON_ERROR_STOP=1 --single-transaction -f database/migrations/005_audit_and_access_controls.sql
-Remove-Item Env:PGPASSWORD
+```bash
+cp .env.example .env          # then change the passwords
+docker compose up -d --wait   # first run applies migrations/*.sql in filename order
+docker compose exec postgres psql -U exam -d exam -c "SELECT login_name, role FROM users"
 ```
 
-For Supabase, use the database connection details from the project's **Connect**
-dialog and keep the password in a local secret store. Do not put database
-credentials in the Electron renderer, frontend bundle, or source control.
+`006_seed_admin.sql` creates the first ADMIN from `ADMIN_LOGIN` and
+`ADMIN_PASSWORD`. The password is stored as a bcrypt hash. Changing these
+variables later does not change the existing account.
 
-Each migration is a one-time schema change. Record which files have been applied
-in the deployment process; do not rerun a migration against an initialized
-database. A migration runner and version tracking table can be added when the
-backend is introduced.
+The backend connects with `DATABASE_URL`. Never expose it to the Electron
+renderer, frontend bundle, or source control.
+
+## Add or change a migration
+
+Postgres runs the files only when the data volume is empty. For a new file on a
+database that already has data, apply that one file (keep the data):
+
+```bash
+docker compose exec postgres psql -U exam -d exam -v ON_ERROR_STOP=1 --single-transaction -f /docker-entrypoint-initdb.d/007_example.sql
+```
+
+If the first start failed halfway, or to start over, **delete all data** and run again:
+
+```bash
+docker compose down -v && docker compose up -d --wait
+```
 
 ## Model notes
 
