@@ -22,6 +22,13 @@ const MSG = Object.freeze({
   IPC_SEND: 0x50, IPC_CONN_OPEN: 0x51, IPC_CONN_CLOSE: 0x52,
 });
 
+// Dải mã loại thông điệp, khớp với frame.h (xem bảng ở đó)
+const RANGE = Object.freeze({
+  BIZ_FIRST: 0x10, BIZ_LAST: 0x4f,     // yêu cầu nghiệp vụ
+  IPC_FIRST: 0x50, IPC_LAST: 0x5f,     // chỉ gateway <-> backend
+  PUSH_FIRST: 0x60, PUSH_LAST: 0x7e,   // backend đẩy xuống client, corrId 0
+});
+
 /** Đóng gói một frame. payload: Buffer hoặc string (UTF-8). */
 function encodeFrame(type, corrId, payload) {
   const body = Buffer.isBuffer(payload) ? payload : Buffer.from(payload ?? '', 'utf8');
@@ -74,4 +81,4 @@ class FrameDecoder {
   }
 }
 
-module.exports = { MSG, HEADER_SIZE, CLIENT_MAX_PAYLOAD, IPC_MAX_PAYLOAD, encodeFrame, FrameDecoder };
+module.exports = { MSG, RANGE, HEADER_SIZE, CLIENT_MAX_PAYLOAD, IPC_MAX_PAYLOAD, encodeFrame, FrameDecoder };
