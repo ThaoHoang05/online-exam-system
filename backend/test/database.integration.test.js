@@ -51,7 +51,20 @@ test('migrate va seed', { skip }, async (t) => {
     assert.deepEqual([...a, ...b].sort(), await names());
     assert.deepEqual(await migrate(pool), []);
     const { rows } = await pool.query(`SELECT schemaname s, count(*)::int n FROM pg_tables WHERE schemaname IN ('public', 'private') GROUP BY 1 ORDER BY 1`);
-    assert.deepEqual(rows, [{ s: 'private', n: 1 }, { s: 'public', n: 21 }]);   // 20 bảng + schema_migrations
+    assert.deepEqual(rows, [{ s: 'public', n: 11 }]);   // 10 bảng + schema_migrations
+  });
+
+  await t.test('CSDL con schema cu: tu choi, khong mat du lieu; chay 000 roi migrate thi duoc bo moi', async () => {
+    const { pool: old } = await tempDb('b');
+    await old.query(`CREATE TABLE users (id int); INSERT INTO users VALUES (1); CREATE TABLE question_versions (id int);
+      CREATE TABLE schema_migrations (filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
+      INSERT INTO schema_migrations (filename) VALUES ('001_identity_and_catalog.sql'), ('007_auth.sql')`);
+    await assert.rejects(migrate(old), /old 21-table schema/);
+    await assert.rejects(migrate(old, { baseline: '004_audit_and_security.sql' }), /old 21-table schema/);
+    assert.equal((await old.query('SELECT * FROM users')).rowCount, 1);
+    await old.query(fs.readFileSync(path.join(__dirname, '..', '..', 'database', 'new_migrations', '000_drop_old_schema.sql'), 'utf8'));
+    assert.deepEqual(await migrate(old), await names());
+    assert.deepEqual(await migrate(old), []);
   });
 
   await t.test('file loi: rollback ca file, sua xong chay lai duoc', async () => {
@@ -70,8 +83,8 @@ test('migrate va seed', { skip }, async (t) => {
   await t.test('CSDL tao bang tay: tu choi doan, --baseline thi danh dau', async () => {
     await pool.query('DELETE FROM schema_migrations');
     await assert.rejects(migrate(pool), /--baseline/);
-    await assert.rejects(migrate(pool, { baseline: '007' }), /is not in/);
-    assert.equal((await migrate(pool, { baseline: '007_auth.sql' })).at(-1), '007_auth.sql');
+    await assert.rejects(migrate(pool, { baseline: '004' }), /is not in/);
+    assert.equal((await migrate(pool, { baseline: '004_audit_and_security.sql' })).at(-1), '004_audit_and_security.sql');
     assert.deepEqual(await migrate(pool), []);
   });
 

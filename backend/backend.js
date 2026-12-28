@@ -41,7 +41,7 @@ if (!process.env.DATABASE_URL && !TEST_MODE) {
   process.exit(1);
 }
 
-if (!(getSettings().session_idle_seconds > 0)) {
+if (!(getSettings().session_idle_minutes > 0)) {
   console.error('SESSION_IDLE_SECONDS must be a positive number');
   process.exit(1);
 }

@@ -18,7 +18,7 @@ const PAGE_SIZE = 20;
 const MAX_IMPORT_ROWS = 1000;
 const CSV_HEADER = 'login_name,display_name,student_no,email';
 const ROLES = ['ADMIN', 'TEACHER', 'STUDENT'];
-const STATUSES = ['ACTIVE', 'LOCKED', 'DISABLED'];
+const STATUSES = ['ACTIVE', 'PENDING', 'LOCKED', 'DISABLED'];
 const FIELD_BY_CONSTRAINT = {
   users_login_name_ci_uq: 'loginName', users_email_ci_uq: 'email', users_student_no_uq: 'studentNo',
 };
@@ -144,6 +144,7 @@ const OPS = {
       return { after, revoked: await ctx.revokeIn(tx, id, 'ACCOUNT_LOCKED') };
     },
   },
+  // Cũng là lệnh duyệt giảng viên đang PENDING
   unlock: {
     action: 'account.unlock',
     apply: async (ctx, tx, { id }) => ({

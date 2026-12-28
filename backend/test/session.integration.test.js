@@ -13,6 +13,8 @@ const CMD = 0x30;   // lệnh bất kỳ cần đăng nhập; được qua cổn
 test('phien: mot phien moi tai khoan, noi lai, het han', { skip, concurrency: true }, async (t) => {
   const { db, one, connect, secrets, addUser, startExam, expectLogin, readLogs, restartBackend } =
     await setup(t, { SESSION_IDLE_SECONDS: String(IDLE_S) });
+  await db.query(`DELETE FROM system_settings WHERE setting_key = 'session_idle_minutes'`);   // để biến môi trường có hiệu lực
+  await restartBackend();
   const alive = async (c) => expectError(await c.request(CMD), 'UNKNOWN_TYPE');
   const revoked = (reason) => ({ kind: 'SESSION_REVOKED', reason });
   const loggedIn = async (name, cols) => {
@@ -153,7 +155,7 @@ test('phien: mot phien moi tai khoan, noi lai, het han', { skip, concurrency: tr
   await t.test('goi thang auth.js: sweep, setInExam, revokeSessions', async () => {
     const pushed = [];
     const idleMs = 400;
-    const auth = createAuth({ pool: db, getSettings: () => ({ session_idle_seconds: idleMs / 1000, max_failed_logins: 5 }), log: assert.fail, push: (connId, type, body) => pushed.push({ connId, type, ...body }) });
+    const auth = createAuth({ pool: db, getSettings: () => ({ session_idle_minutes: idleMs / 60000, max_failed_logins: 5 }), log: assert.fail, push: (connId, type, body) => pushed.push({ connId, type, ...body }) });
     const login = async (name, connId) => {
       const userId = await addUser(name);
       const conn = auth.open(connId, '10.0.0.1');

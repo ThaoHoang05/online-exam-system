@@ -23,8 +23,6 @@ register(CMD.Q_DELETE, { action: 'question.delete', handler: async (ctx, p) => {
   await scope.assertQuestionOwner(ctx, p.questionId);
   await ctx.transaction(async (tx) => {
     await scope.assertQuestionUnused(tx, p.questionId);
-    await tx.query('UPDATE questions SET current_version_id = NULL WHERE id = $1', [p.questionId]);
-    await tx.query('DELETE FROM question_versions WHERE question_id = $1', [p.questionId]);
     await tx.query('DELETE FROM questions WHERE id = $1', [p.questionId]);
   });
 } });
@@ -37,7 +35,7 @@ register(CMD.BAD, { action: 'question.create', handler: (ctx, p) => scope.assert
 test('phan quyen tren CSDL that', { skip }, async (t) => {
   const { db, one, addUser, startExam } = await setup(t);
   const pushed = [];
-  const auth = createAuth({ pool: db, getSettings: () => ({ session_idle_seconds: 60, max_failed_logins: 5 }), log: assert.fail, push: (connId, type, body) => pushed.push({ connId, type, body }) });
+  const auth = createAuth({ pool: db, getSettings: () => ({ session_idle_minutes: 1, max_failed_logins: 5 }), log: assert.fail, push: (connId, type, body) => pushed.push({ connId, type, body }) });
   let nextConn = 1;
   const send = async (conn, type, body = {}) => {
     let r;
@@ -57,16 +55,8 @@ test('phan quyen tren CSDL that', { skip }, async (t) => {
     user('admin', 'ADMIN'), user('gva', 'TEACHER'), user('gvb', 'TEACHER'), user('sv1', 'STUDENT'), user('sv2', 'STUDENT')]);
   const addTopic = async (code) => (await one('INSERT INTO topics (code, name) VALUES ($1, $1) RETURNING id', [code])).id;
   const topic = await addTopic('mang');
-  const addQuestion = async (owner) => {
-    const { id } = await one('INSERT INTO questions (author_id) VALUES ($1) RETURNING id', [owner.id]);
-    const v = await one(`INSERT INTO question_versions (question_id, version_no, stem, topic_id, difficulty_id, created_by)
-                         VALUES ($1, 1, 'cau hoi', $2, 1, $3) RETURNING id`, [id, topic, owner.id]);
-    await db.query('UPDATE questions SET current_version_id = $2 WHERE id = $1', [id, v.id]);
-    return { id, versionId: v.id };
-  };
-  const useQuestion = (client, attemptId, q, position) => client.query(
-    `INSERT INTO attempt_questions (attempt_id, position, question_version_id, question_type_snapshot, stem_snapshot, points_snapshot)
-     VALUES ($1, $2, $3, 'SINGLE_CHOICE', 'cau hoi', 1)`, [attemptId, position, q.versionId]);
+  const addQuestion = (owner) => one('INSERT INTO questions (author_id, topic_id) VALUES ($1, $2) RETURNING id', [owner.id, topic]);
+  const useQuestion = (client, q) => client.query('UPDATE questions SET used_in_exam = true WHERE id = $1', [q.id]);
   const qa = await addQuestion(A);
   const qb = await addQuestion(B);
   const addRoom = async (owner) =>
@@ -105,7 +95,7 @@ test('phan quyen tren CSDL that', { skip }, async (t) => {
   const attempt2 = await startExam(s2.id);
 
   await t.test('xoa cau hoi: da dung -> FORBIDDEN IN_USE; cua nguoi khac -> FORBIDDEN; chua dung -> xoa', async () => {
-    await useQuestion(db, attempt1, qa, 1);
+    await useQuestion(db, qa);
     for (const who of [A, admin]) {
       const r = await who.send(CMD.Q_DELETE, { questionId: qa.id });
       expectError(r, 'FORBIDDEN');
@@ -122,7 +112,7 @@ test('phan quyen tren CSDL that', { skip }, async (t) => {
     const q = await addQuestion(A);
     let deleting;
     await inTransaction(db, async (tx) => {
-      await useQuestion(tx, attempt1, q, 2);
+      await useQuestion(tx, q);
       let settled = false;
       deleting = A.send(CMD.Q_DELETE, { questionId: q.id }).finally(() => { settled = true; });
       await sleep(200);
@@ -131,16 +121,24 @@ test('phan quyen tren CSDL that', { skip }, async (t) => {
     expectError(await deleting, 'FORBIDDEN');
   });
 
-  await t.test('xoa danh muc: dang dung (cau hoi hoac co cau de) -> FORBIDDEN; chua dung -> duoc', async () => {
+  await t.test('xoa chu de: dang dung (cau hoi, chu de con, phong, ma tran de, luyen tap) -> FORBIDDEN; chua dung -> duoc', async () => {
     expectError(await admin.send(CMD.CAT_DELETE, { topicId: topic }), 'FORBIDDEN');
-    expectError(await admin.send(CMD.CAT_DELETE, { difficultyId: 1 }), 'FORBIDDEN');
-    ok(await admin.send(CMD.CAT_DELETE, { difficultyId: 3 }));
     const t2 = await addTopic('trong');
     ok(await admin.send(CMD.CAT_DELETE, { topicId: t2 }));
-    await db.query('INSERT INTO exam_room_rules (room_id, topic_id, difficulty_id, question_count) VALUES ($1, $2, 2, 1)', [roomA, t2]);
-    expectError(await admin.send(CMD.CAT_DELETE, { topicId: t2 }), 'FORBIDDEN');
+    for (const use of [
+      `INSERT INTO topics (name, parent_id) VALUES ('con', $1)`,
+      `UPDATE exam_rooms SET subject_id = $1 WHERE room_code = 'R-${A.id}'`,
+      `UPDATE exam_rooms SET matrix_config = jsonb_build_array('{"topicId":"khac"}'::jsonb, jsonb_build_object('topicId', $1::uuid, 'easy', 2)) WHERE room_code = 'R-${A.id}'`,
+      `INSERT INTO attempts (kind, user_id, status, topic_id) VALUES ('PRACTICE', '${s1.id}', 'SUBMITTED', $1)`,
+    ]) {
+      const id = await addTopic(use);
+      await db.query(use, [id]);
+      const r = await admin.send(CMD.CAT_DELETE, { topicId: id });
+      expectError(r, 'FORBIDDEN');
+      assert.equal(r.body.reason, 'IN_USE');
+    }
     expectError(await admin.send(CMD.CAT_DELETE, { topicId: MISSING }), 'NOT_FOUND');
-    for (const p of [{}, { difficultyId: '1' }, { topicId: null }]) expectError(await admin.send(CMD.CAT_DELETE, p), 'BAD_REQUEST');
+    for (const p of [{}, { topicId: 1 }, { topicId: null }]) expectError(await admin.send(CMD.CAT_DELETE, p), 'BAD_REQUEST');
   });
 
   await t.test('bai lam: chi chinh thi sinh, giang vien cua phong va admin xem duoc', async () => {

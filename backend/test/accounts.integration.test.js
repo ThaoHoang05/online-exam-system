@@ -163,6 +163,14 @@ test('quan ly tai khoan', { skip }, async (t) => {
     assert.deepEqual(await audits('session.revoked', id), [...byAdmin({ reason: 'ROLE_CHANGED' }), ...byAdmin({ reason: 'ACCOUNT_LOCKED' })]);
   });
 
+  await t.test('giang vien PENDING: chua dang nhap duoc, loc ra duoc, unlock la duyet', async () => {
+    const id = await addUser('choduyet', { role: 'TEACHER', status: 'PENDING' });
+    expectError(await (await connect()).login('choduyet'), 'ACCOUNT_LOCKED');
+    assert.deepEqual((await ok(MSG.ACCOUNT_LIST, { status: 'PENDING' })).items.map((u) => u.id), [id]);
+    await change(id, 'unlock');
+    await signIn('choduyet');
+  });
+
   await t.test('dat lai mat khau: day ra, bo khoa tam, mat khau cu het dung; dang thi van doi duoc', async () => {
     const id = await addUser('quenpw', { locked_until: new Date(Date.now() - 1000) });
     await startExam(id);
