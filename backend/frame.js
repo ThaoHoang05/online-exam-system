@@ -26,11 +26,11 @@ const MSG = Object.freeze({
   IPC_SEND: 0x50, IPC_CONN_OPEN: 0x51, IPC_CONN_CLOSE: 0x52,
 });
 
-// Dải mã loại thông điệp, khớp với frame.h (xem bảng ở đó)
+// Dải mã loại thông điệp, khớp với frame.h (người phụ trách từng dải: backend/README.md)
 const RANGE = Object.freeze({
-  BIZ_FIRST: 0x10, BIZ_LAST: 0x4f,     // yêu cầu nghiệp vụ
-  IPC_FIRST: 0x50, IPC_LAST: 0x5f,     // chỉ gateway <-> backend
-  PUSH_FIRST: 0x60, PUSH_LAST: 0x7e,   // backend đẩy xuống client, corrId 0
+  BIZ_FIRST: 0x10, BIZ_LAST: 0x4f,      // yêu cầu nghiệp vụ
+  IPC_FIRST: 0x50, IPC_LAST: 0x5f,      // chỉ gateway <-> backend
+  BIZ2_FIRST: 0x60, BIZ2_LAST: 0x7e,    // yêu cầu nghiệp vụ (tiếp)
 });
 
 /** Đóng gói một frame. payload: Buffer hoặc string (UTF-8). */

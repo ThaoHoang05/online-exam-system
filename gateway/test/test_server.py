@@ -277,11 +277,12 @@ def main():
               "client gui loai IPC_SEND -> gateway chan FORBIDDEN_TYPE", r)
 
         # Chặn theo cả dải 0x50-0x5F, còn 0x4F (cuối dải nghiệp vụ) vẫn tới backend
-        a.sendall(frame(0x5F, 71, b"{}") + frame(0x4F, 72, b"{}"))
-        r = read_frames(a, 2)
+        a.sendall(frame(0x5F, 71, b"{}") + frame(0x4F, 72, b"{}") + frame(0x60, 73, b"{}"))
+        r = read_frames(a, 3)
         got = {f[1]: f[2] for f in r} if r else {}
-        check(b"FORBIDDEN_TYPE" in got.get(71, b"") and b"UNAUTHENTICATED" in got.get(72, b""),
-              "dai IPC 0x5F bi chan, 0x4F van chuyen sang backend", r)
+        check(b"FORBIDDEN_TYPE" in got.get(71, b"") and b"UNAUTHENTICATED" in got.get(72, b"")
+              and b"UNAUTHENTICATED" in got.get(73, b""),
+              "dai IPC 0x5F bi chan, 0x4F va 0x60 van chuyen sang backend", r)
 
         t0 = time.time()
         a.sendall(frame(ECHO, 8, js({"delayMs": 7000})))

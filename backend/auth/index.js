@@ -14,7 +14,9 @@
  */
 const crypto = require('node:crypto');
 const bcrypt = require('bcrypt');
-const { MSG } = require('./frame');
+const { MSG } = require('../frame');
+const { RequestError } = require('../errors');
+const { inTransaction: runTransaction } = require('../db');
 
 const BCRYPT_COST = 10;
 const BCRYPT_MAX_BYTES = 72;               // bcrypt bỏ qua phần sau byte 72
@@ -22,15 +24,6 @@ const MAX_FAILS = 5;
 const FAIL_WINDOW_MS = 15 * 60 * 1000;
 const LOCK_MS = 15 * 60 * 1000;
 const SAVE_EVERY_MS = 60 * 1000;           // ghi hạn phiên xuống DB tối đa 1 lần mỗi phút cho mỗi phiên
-
-/** Lỗi nghiệp vụ, gửi về client dạng ERROR {"code": ..., ...extra} */
-class AuthError extends Error {
-  constructor(code, extra) {
-    super(code);
-    this.code = code;
-    this.extra = extra;
-  }
-}
 
 function isStrongPassword(pw) {
   return [...pw].length >= 8 && /\p{L}/u.test(pw) && /\d/.test(pw)
@@ -71,21 +64,7 @@ function createAuth({ pool, push, log, idleMs }) {
   // So với hash giả khi không có user, để thời gian trả lời giống lúc sai mật khẩu
   const dummyHash = bcrypt.hash(crypto.randomBytes(16).toString('hex'), BCRYPT_COST);
 
-  async function inTransaction(fn) {
-    const db = await pool.connect();
-    let broken;
-    try {
-      await db.query('BEGIN');
-      const result = await fn(db);
-      await db.query('COMMIT');
-      return result;
-    } catch (e) {
-      await db.query('ROLLBACK').catch((err) => { broken = err; });
-      throw e;
-    } finally {
-      db.release(broken);
-    }
-  }
+  const inTransaction = (fn) => runTransaction(pool, fn);
 
   // clock_timestamp(): giờ hiện tại sau khi đã chờ được khóa, không phải giờ bắt đầu transaction
   const lockUser = async (db, id) =>
@@ -111,12 +90,12 @@ function createAuth({ pool, push, log, idleMs }) {
   }
 
   /** Ghi log lỗi không được làm hỏng thao tác chính (FR-40) */
-  async function audit(conn, action, result, userId, details = {}) {
+  async function audit(conn, action, result, userId, details = {}, entity = { type: 'user', id: userId }) {
     try {
       await pool.query(
         `INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, result, client_ip, details)
-         VALUES ($1, $2, 'user', $1, $3, $4, $5)`,
-        [userId, action, result, conn?.ip ?? null, details]);
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [userId, action, entity.type, entity.id, result, conn?.ip ?? null, details]);
     } catch (e) {
       log('audit log failed:', e.message);
     }
@@ -224,12 +203,12 @@ function createAuth({ pool, push, log, idleMs }) {
 
   function assertNotLocked(user) {
     if (user.locked_until > user.now) {
-      throw new AuthError('TEMP_LOCKED', { retryAfterSeconds: Math.ceil((user.locked_until - user.now) / 1000) });
+      throw new RequestError('TEMP_LOCKED', { retryAfterSeconds: Math.ceil((user.locked_until - user.now) / 1000) });
     }
   }
 
   async function login(conn, body) {
-    if (!isText(body?.login, 254) || typeof body.password !== 'string') throw new AuthError('BAD_REQUEST');
+    if (!isText(body?.login, 254) || typeof body.password !== 'string') throw new RequestError('BAD_REQUEST');
     let userId = null;
     try {
       const { rows: [user] } = await pool.query(
@@ -237,7 +216,7 @@ function createAuth({ pool, push, log, idleMs }) {
          ORDER BY lower(login_name) = lower($1) DESC LIMIT 1`, [body.login]);
       if (!user) {
         await bcrypt.compare(body.password, await dummyHash);
-        throw new AuthError('INVALID_CREDENTIALS');
+        throw new RequestError('INVALID_CREDENTIALS');
       }
       userId = user.id;
       assertNotLocked(user);
@@ -247,7 +226,7 @@ function createAuth({ pool, push, log, idleMs }) {
         ? await bcrypt.hash(body.password, BCRYPT_COST) : null;
       const previous = conn.auth;
       const done = await inTransaction((db) => finishLogin(db, conn, user, ok, rehash));
-      if (!done) throw new AuthError('INVALID_CREDENTIALS');
+      if (!done) throw new RequestError('INVALID_CREDENTIALS');
       await announce(done.replaced, conn);
       if (previous && previous.userId !== userId) {   // đổi tài khoản trên cùng kết nối, không đăng xuất trước
         await announce(await inTransaction(async (db) => {
@@ -258,7 +237,7 @@ function createAuth({ pool, push, log, idleMs }) {
       await audit(conn, 'LOGIN', 'SUCCESS', userId);
       return { token: done.token, ...done.reply };
     } catch (e) {
-      if (e instanceof AuthError) {
+      if (e instanceof RequestError) {
         const wrong = e.code === 'INVALID_CREDENTIALS';
         await audit(conn, 'LOGIN', wrong ? 'FAILURE' : 'DENIED', userId, { code: e.code });
       }
@@ -277,10 +256,10 @@ function createAuth({ pool, push, log, idleMs }) {
         [user.id, f.count, f.firstFailedAt, f.lockedUntil]);
       return null;
     }
-    if (user.status !== 'ACTIVE') throw new AuthError('ACCOUNT_LOCKED');
+    if (user.status !== 'ACTIVE') throw new RequestError('ACCOUNT_LOCKED');
     // Mật khẩu vừa bị đổi trong lúc so (băm lại cùng mật khẩu thì password_changed_at giữ nguyên)
     if (user.password_changed_at?.getTime() !== seen.password_changed_at?.getTime()) {
-      throw new AuthError('INVALID_CREDENTIALS');
+      throw new RequestError('INVALID_CREDENTIALS');
     }
 
     await db.query(
@@ -316,20 +295,20 @@ function createAuth({ pool, push, log, idleMs }) {
   });
 
   async function resume(conn, body) {
-    if (typeof body?.token !== 'string' || !/^[0-9a-f]{64}$/.test(body.token)) throw new AuthError('BAD_REQUEST');
+    if (typeof body?.token !== 'string' || !/^[0-9a-f]{64}$/.test(body.token)) throw new RequestError('BAD_REQUEST');
     const { rows: [found] } = await pool.query('SELECT id, user_id FROM user_sessions WHERE token_hash = $1',
       [sha256(Buffer.from(body.token, 'hex'))]);
-    if (!found) throw new AuthError('SESSION_EXPIRED');   // token lạ: client xử lý như phiên hết hạn
+    if (!found) throw new RequestError('SESSION_EXPIRED');   // token lạ: client xử lý như phiên hết hạn
 
     const { reply, expired } = await inTransaction(async (db) => {
       const user = await lockUser(db, found.user_id);
       // Đọc lại sau khi có khóa: máy khác có thể vừa đăng nhập
       const { rows: [row] } = await db.query('SELECT * FROM user_sessions WHERE id = $1', [found.id]);
       if (row.revoked_at) {
-        if (row.revoke_reason === 'EXPIRED') throw new AuthError('SESSION_EXPIRED');
-        throw new AuthError('SESSION_REVOKED', { reason: row.revoke_reason });
+        if (row.revoke_reason === 'EXPIRED') throw new RequestError('SESSION_EXPIRED');
+        throw new RequestError('SESSION_REVOKED', { reason: row.revoke_reason });
       }
-      if (user.status !== 'ACTIVE') throw new AuthError('SESSION_REVOKED', { reason: 'ACCOUNT_LOCKED' });
+      if (user.status !== 'ACTIVE') throw new RequestError('SESSION_REVOKED', { reason: 'ACCOUNT_LOCKED' });
 
       const known = sessions.get(user.id);
       const session = known?.id === row.id ? known : remember(row, user);
@@ -339,7 +318,7 @@ function createAuth({ pool, push, log, idleMs }) {
     });
     if (expired) {
       await announce(expired, conn);
-      throw new AuthError('SESSION_EXPIRED');
+      throw new RequestError('SESSION_EXPIRED');
     }
     return reply;
   }
@@ -357,21 +336,21 @@ function createAuth({ pool, push, log, idleMs }) {
   }
 
   async function changePassword(conn, body) {
-    if (typeof body?.currentPassword !== 'string' || typeof body.newPassword !== 'string') throw new AuthError('BAD_REQUEST');
+    if (typeof body?.currentPassword !== 'string' || typeof body.newPassword !== 'string') throw new RequestError('BAD_REQUEST');
     const { userId } = conn.auth;
     try {
       const { rows: [seen] } = await pool.query('SELECT password_hash FROM users WHERE id = $1', [userId]);
-      if (!await bcrypt.compare(body.currentPassword, seen.password_hash)) throw new AuthError('WRONG_CURRENT_PASSWORD');
-      if (!isStrongPassword(body.newPassword)) throw new AuthError('WEAK_PASSWORD');
-      if (body.newPassword === body.currentPassword) throw new AuthError('SAME_PASSWORD');
+      if (!await bcrypt.compare(body.currentPassword, seen.password_hash)) throw new RequestError('WRONG_CURRENT_PASSWORD');
+      if (!isStrongPassword(body.newPassword)) throw new RequestError('WEAK_PASSWORD');
+      if (body.newPassword === body.currentPassword) throw new RequestError('SAME_PASSWORD');
       const hash = await bcrypt.hash(body.newPassword, BCRYPT_COST);
 
       const result = await inTransaction(async (db) => {
         await lockUser(db, userId);
-        if (!conn.auth) throw new AuthError('UNAUTHENTICATED');   // phiên bị thu hồi trong lúc băm
+        if (!conn.auth) throw new RequestError('UNAUTHENTICATED');   // phiên bị thu hồi trong lúc băm
         const exam = await db.query(
           `SELECT 1 FROM attempts WHERE user_id = $1 AND kind = 'EXAM' AND status = 'IN_PROGRESS' LIMIT 1`, [userId]);
-        if (exam.rowCount > 0) throw new AuthError('IN_EXAM');
+        if (exam.rowCount > 0) throw new RequestError('IN_EXAM');
         await db.query(
           `UPDATE users SET password_hash = $2, must_change_password = false,
                   password_changed_at = clock_timestamp(), updated_at = clock_timestamp() WHERE id = $1`, [userId, hash]);
@@ -381,7 +360,7 @@ function createAuth({ pool, push, log, idleMs }) {
       await audit(conn, 'CHANGE_PASSWORD', 'SUCCESS', userId);
       return {};
     } catch (e) {
-      if (e instanceof AuthError) await audit(conn, 'CHANGE_PASSWORD', 'FAILURE', userId, { code: e.code });
+      if (e instanceof RequestError) await audit(conn, 'CHANGE_PASSWORD', 'FAILURE', userId, { code: e.code });
       throw e;
     }
   }
@@ -399,12 +378,12 @@ function createAuth({ pool, push, log, idleMs }) {
     try {
       reply(okType, await fn(conn, body));
     } catch (e) {
-      if (!(e instanceof AuthError)) throw e;
+      if (!(e instanceof RequestError)) throw e;
       reply(MSG.ERROR, { code: e.code, ...e.extra });
     }
   }
 
-  return { open, close, check, handle, handles: (type) => type in HANDLERS, revokeSessions, setInExam, sweep };
+  return { open, close, check, handle, audit, handles: (type) => type in HANDLERS, revokeSessions, setInExam, sweep };
 }
 
 module.exports = { createAuth, gateError, isStrongPassword, afterFailure };

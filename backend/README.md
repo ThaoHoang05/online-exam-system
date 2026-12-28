@@ -1,0 +1,85 @@
+# Backend
+
+Chạy và kiểm thử: xem [gateway/README.md](../gateway/README.md) §1 và §8. CSDL: [database/README.md](../database/README.md).
+
+## Dải mã loại thông điệp
+
+| Dải | Nhóm | Người |
+|---|---|---|
+| `0x01`–`0x0F` | Lõi (HELLO, PING, ECHO, BYE, NOTICE) | đã có |
+| `0x10`–`0x1F` | Đăng nhập, phiên (`0x10`–`0x17` đã dùng) | Thảo |
+| `0x20`–`0x2F` | Tài khoản, cấu hình, log | Thảo |
+| `0x30`–`0x3F` | Ngân hàng câu hỏi, danh mục | Nhi |
+| `0x40`–`0x4F` | Phòng thi | Ngân |
+| `0x50`–`0x5F` | IPC, client không được dùng | – |
+| `0x60`–`0x6F` | Bài thi, đáp án, kết quả | Ngân |
+| `0x70`–`0x7D` | Luyện tập, thống kê, xuất file | Thảo / Nhi |
+| `0x7F` | ERROR | đã có |
+
+Yêu cầu dùng mã **chẵn**, trả lời thành công là mã lẻ ngay sau nó. Mỗi dải 16 mã chứa được 8 lệnh.
+
+## Thêm một lệnh mới
+
+Ví dụ: chủ phòng bắt đầu phòng thi.
+
+**1. Chọn một mã chẵn còn trống trong dải của mình**, thêm cả cặp vào `MSG` trong [frame.js](frame.js):
+
+```js
+ROOM_START: 0x40, ROOM_START_OK: 0x41,
+```
+
+**2. Đăng ký lệnh kèm tên quyền.** `action` là một dòng trong [auth/permissions.js](auth/permissions.js). Tạo file, ví dụ `rooms.js`, rồi thêm `require('./rooms')` vào chỗ đã ghi chú ở đầu [backend.js](backend.js):
+
+```js
+const { MSG } = require('./frame');
+const { RequestError } = require('./errors');
+const { register } = require('./auth/registry');
+const { assertRoomOwner } = require('./auth/scope');
+
+async function roomStart(ctx, payload) {
+  await assertRoomOwner(ctx, payload?.roomId);
+  const { rowCount } = await ctx.db.query(
+    `UPDATE exam_rooms SET status = 'RUNNING', started_at = now() WHERE id = $1 AND status = 'WAITING'`, [payload.roomId]);
+  if (rowCount === 0) throw new RequestError('ROOM_NOT_WAITING');
+  return {};                      // nội dung của ROOM_START_OK
+}
+
+register(MSG.ROOM_START, { action: 'room.manage', handler: roomStart });
+```
+
+Quên `action`, viết sai tên quyền, trùng mã hoặc mã lẻ thì backend không khởi động và báo rõ lệnh nào sai.
+
+**3. Gọi hàm phạm vi nếu vai trò nào đó trong bảng quyền có phạm vi** (`'own'`, `'ownRoom'`, `'unused'`...). Khung chỉ kiểm vai trò; **quên bước này thì giảng viên A sửa được đồ của B**.
+
+| Hàm trong [auth/scope.js](auth/scope.js) | Dùng cho |
+|---|---|
+| `assertQuestionOwner(ctx, questionId)` | sửa, ẩn, xóa câu hỏi |
+| `assertRoomOwner(ctx, roomId)` | mọi lệnh trên một phòng; kết quả, thống kê của phòng |
+| `assertAttemptOwner(ctx, attemptId)` | làm bài, xem kết quả một bài |
+| `assertQuestionUnused(tx, questionId)` | trước khi xóa câu hỏi |
+| `assertCatalogUnused(tx, { topicId })` hoặc `{ difficultyId }` | trước khi xóa chủ đề, mức độ |
+
+Hai hàm `...Unused` phải chạy trong cùng transaction với lệnh xóa:
+
+```js
+await assertQuestionOwner(ctx, id);
+await ctx.transaction(async (tx) => {
+  await assertQuestionUnused(tx, id);
+  await tx.query('DELETE ...');
+});
+```
+
+Lệnh trả danh sách (`room.list`, `stats.view`...) không có hàm sẵn: tự lọc trong câu SQL theo `ctx.scope`.
+
+### Trong handler có gì
+
+| | |
+|---|---|
+| `ctx.user` | `{ id, role }` lấy từ phiên. **Không bao giờ** dùng `userId`, `ownerId`, `role` trong payload để biết ai đang gọi |
+| `ctx.scope` | phạm vi của người gọi, ví dụ `'own'`. Không viết `if (ctx.user.role ...)`; cần phân biệt thì xét `ctx.scope` |
+| `ctx.db`, `ctx.transaction(fn)` | truy vấn thường, và chạy `fn(tx)` trong một transaction |
+| `ctx.ip`, `ctx.action` | IP của client, tên quyền |
+| `payload` | JSON client gửi, có thể là `null` hoặc sai kiểu: handler tự kiểm |
+| `throw new RequestError('MA_LOI', { ... })` | trả `ERROR` cho client. Lỗi khác thì client nhận `SERVICE_UNAVAILABLE` |
+
+`FORBIDDEN` được tự động ghi vào `audit_logs`.

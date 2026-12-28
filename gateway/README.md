@@ -165,11 +165,13 @@ Dải mã (`MSG_*_FIRST/LAST` trong `frame.h`, `RANGE` trong `backend/frame.js`)
 
 | Dải | Dùng cho |
 |---|---|
-| `0x01`–`0x0F` | Gateway tự xử lý |
-| `0x10`–`0x4F` | Yêu cầu nghiệp vụ, chuyển sang backend: `0x10` tài khoản/phiên, `0x20` câu hỏi, `0x30` phòng, `0x40` bài làm. Thành công trả mã `*_OK` liền kề, lỗi trả `ERROR` |
+| `0x01`–`0x0F` | Lõi: gateway tự xử lý HELLO, PING, BYE; ECHO và NOTICE đi qua backend |
+| `0x10`–`0x4F` | Yêu cầu nghiệp vụ, chuyển sang backend: `0x10` đăng nhập/phiên, `0x20` tài khoản/cấu hình/log, `0x30` câu hỏi/danh mục, `0x40` phòng thi. Thành công trả mã `*_OK` liền kề, lỗi trả `ERROR` |
 | `0x50`–`0x5F` | IPC. Client gửi bất kỳ mã nào trong dải này đều bị từ chối bằng `FORBIDDEN_TYPE` |
-| `0x60`–`0x7E` | Backend chủ động đẩy xuống client, `corrId = 0` |
+| `0x60`–`0x7E` | Yêu cầu nghiệp vụ (tiếp): `0x60` bài thi/đáp án/kết quả, `0x70` luyện tập/thống kê/xuất file |
 | `0x7F` | `ERROR` |
+
+Tin backend chủ động đẩy xuống dùng `NOTICE` với `corrId = 0`, phân biệt bằng trường `kind`. Ai phụ trách dải nào và cách thêm lệnh: [backend/README.md](../backend/README.md).
 
 Các mã lỗi gateway trả về:
 
@@ -193,6 +195,8 @@ Backend có thể trả thêm:
 | `TEMP_LOCKED` | Sai 5 lần trong 15 phút; kèm `retryAfterSeconds` |
 | `ACCOUNT_LOCKED` | Đúng mật khẩu nhưng tài khoản bị admin khóa |
 | `WRONG_CURRENT_PASSWORD`, `WEAK_PASSWORD`, `SAME_PASSWORD`, `IN_EXAM` | Đổi mật khẩu bị từ chối |
+| `FORBIDDEN` | Sai vai trò, hoặc đối tượng ngoài phạm vi; kèm `reason: "IN_USE"` nếu mục cần xóa đang được dùng |
+| `NOT_FOUND` | Đối tượng không tồn tại |
 | `SERVICE_UNAVAILABLE` | Không nối được CSDL |
 
 **Client nối lại như thế nào** (cho CV-16):
