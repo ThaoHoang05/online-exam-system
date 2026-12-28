@@ -59,7 +59,7 @@ const isText = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= 
  * log: hàm ghi log (không bao giờ nhận mật khẩu hay token).
  */
 function createAuth({ pool, push, log, getSettings }) {
-  const idleMs = () => getSettings().session_idle_seconds * 1000;
+  const idleMs = () => getSettings().session_idle_minutes * 60 * 1000;
   const sessions = new Map();   // userId -> session
 
   // So với hash giả khi không có user, để thời gian trả lời giống lúc sai mật khẩu

@@ -36,12 +36,26 @@ Backend chỉ chạy trên Linux hoặc WSL, vì nối với gateway qua Unix so
 
 ## Thêm migration
 
-Tạo file `database/migrations/008_ten.sql` rồi chạy lại `migrate.js`. Mỗi file chạy trong một transaction và chỉ một lần; tên file đã chạy nằm trong bảng `schema_migrations`. **Không sửa file đã chạy**, vì máy khác sẽ không chạy lại nó. Số 006 bỏ trống: file cũ tạo admin, nay là `seed.js`.
+Tạo file `database/new_migrations/006_ten.sql` rồi chạy lại `migrate.js`. Mỗi file chạy trong một transaction và chỉ một lần; tên file đã chạy nằm trong bảng `schema_migrations`. **Không sửa file đã chạy**, vì máy khác sẽ không chạy lại nó.
 
-CSDL đã tạo bằng tay trước khi có `migrate.js` (đã chạy tới 007) thì đánh dấu một lần:
+`migrate.js` không bao giờ tự chạy `000_drop_old_schema.sql` (xóa sạch dữ liệu) và `005_seed_admin.sql` (đã có `seed.js` làm thay).
+
+Đã tự chạy `001`–`004` bằng `psql` thì đánh dấu một lần:
 
 ```bash
-node --env-file=.env backend/scripts/migrate.js --baseline 007_auth.sql
+node --env-file=.env backend/scripts/migrate.js --baseline 004_audit_and_security.sql
+```
+
+## Chuyển từ bộ 21 bảng cũ (`database/migrations`)
+
+Không có bước chuyển dữ liệu: **mọi dữ liệu cũ bị xóa**. Dừng backend, sao lưu nếu cần, rồi:
+
+```bash
+set -a; . ./.env; set +a
+pg_dump "$DATABASE_URL" -Fc -f backup_truoc_khi_doi.dump
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/new_migrations/000_drop_old_schema.sql
+node --env-file=.env backend/scripts/migrate.js
+node --env-file=.env backend/scripts/seed.js
 ```
 
 ## Lỗi hay gặp
@@ -51,44 +65,11 @@ node --env-file=.env backend/scripts/migrate.js --baseline 007_auth.sql
 | `password authentication failed for user "exam"` | Mật khẩu của role khác `DATABASE_URL`. Ubuntu: `sudo -u postgres psql -c '\password exam'` |
 | `ECONNREFUSED` | PostgreSQL chưa chạy. Ubuntu: `sudo systemctl start postgresql`. Docker: `docker compose up -d` |
 | `Tables are missing` | Chưa chạy `migrate.js` |
+| `still has the old 21-table schema` | Xem mục chuyển từ bộ cũ ở trên |
 | `permission denied to create database` khi chạy kiểm thử | Kiểm thử tự tạo database tạm. Máy phát triển: `sudo -u postgres psql -c 'ALTER ROLE exam CREATEDB'` |
 
 Làm lại từ đầu, **mất hết dữ liệu**: Docker dùng `docker compose down -v`; cài trên máy dùng `sudo -u postgres dropdb exam` rồi chạy lại `create.sql`.
 
-## Model notes
+## Mô hình dữ liệu
 
-- A question is a stable identity; edits create immutable `question_versions`.
-  Used versions and their options are retained for historical attempts.
-- `exam_blueprints` describe question selection rules. `exam_room_rules` and
-  `config_snapshot` freeze the effective configuration for a room. A student's pre-generated fixed paper is an
-  `attempt` in `READY` state, with its ordered `attempt_questions` and
-  `attempt_options`; starting the room activates it and does not redraw it.
-- `generation_spec` describes a versioned question generator. The generated
-  parameters and rendered content are snapshotted on each attempt question so
-  an MSSV-specific form can be reproduced exactly without depending on a future
-  generator implementation.
-- An answer becomes current only after the student confirms it. Store current
-  state in `attempt_answers`; record accepted, idempotent saves in
-  `answer_events`. The backend must lock/check the attempt and compare
-  `client_seq` before updating, then ACK only after commit. `answer_value` is a
-  validated JSON value (for example, one option ID, a list of option IDs, or a
-  numeric response); its shape must match the question type.
-- Correct answers for generated exam questions live in
-  `private.attempt_answer_keys`. The renderer must never receive these values
-  before the room's result-release policy allows it.
-- `exam_rooms.ends_at` is the current room deadline and `attempts.ends_at` is
-  the student's effective deadline. Every pause, resume, extension, or recovery
-  adjustment is appended to `room_time_events` in the same transaction that
-  updates the room and its active attempts.
-- `room_participants` and `attempts` have uniqueness constraints to make room
-  joins and exam-form creation idempotent. Capacity limits (50 students per
-  room, 5 running rooms, 10 waiting rooms) still require a transaction that
-  locks a shared room/configuration row while checking and changing capacity.
-- `updated_at`, business authorization, allowed state transitions, “exactly one
-  correct option” validation, selecting enough eligible questions, and
-  enforcing immutable question versions are backend responsibilities. The
-  migration provides the relational keys and row-level access boundary.
-- The final migration enables RLS with no client-facing policies and revokes
-  access from Supabase's `anon`/`authenticated` roles when those roles exist.
-  Use a backend-only database role/secret; never expose it to Electron.
-
+10 bảng, mô tả từng cột ở [new_migrations/README.md](new_migrations/README.md).

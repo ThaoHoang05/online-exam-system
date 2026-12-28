@@ -46,38 +46,29 @@ async function assertAttemptOwner(ctx, attemptId) {
 }
 
 /*
- * Hai hàm dưới phải nhận tx của chính transaction sẽ xóa. FOR UPDATE chặn mọi INSERT có khóa ngoại trỏ
- * tới các dòng này cho tới khi transaction kết thúc, nên kết quả "chưa dùng" còn đúng tới lúc xóa xong.
+ * Hai hàm dưới phải nhận tx của chính transaction sẽ xóa. FOR UPDATE giữ kết quả "chưa dùng" đúng tới lúc xóa xong,
+ * nhưng đề (attempts.paper_questions) và ma trận (exam_rooms.matrix_config) là JSON, không có khóa ngoại:
+ * lệnh ghi hai cột đó phải tự khóa câu hỏi, chủ đề, xem backend/README.md.
  */
 
 async function assertQuestionUnused(tx, questionId) {
   assertUuid(questionId);
-  const { rowCount } = await tx.query('SELECT 1 FROM questions WHERE id = $1 FOR UPDATE', [questionId]);
-  if (rowCount === 0) throw new RequestError('NOT_FOUND');
-  // attempt_questions trỏ tới question_versions, nên phải khóa cả các version
-  await tx.query('SELECT 1 FROM question_versions WHERE question_id = $1 FOR UPDATE', [questionId]);
-  const { rows: [{ used }] } = await tx.query(
-    `SELECT EXISTS (SELECT 1 FROM attempt_questions a JOIN question_versions v ON v.id = a.question_version_id
-                    WHERE v.question_id = $1) AS used`, [questionId]);
-  if (used) throw forbidden('question', questionId, { reason: 'IN_USE' });
+  const { rows: [q] } = await tx.query('SELECT used_in_exam FROM questions WHERE id = $1 FOR UPDATE', [questionId]);
+  if (!q) throw new RequestError('NOT_FOUND');
+  if (q.used_in_exam) throw forbidden('question', questionId, { reason: 'IN_USE' });
 }
 
-/** Truyền đúng một trong hai: { topicId } hoặc { difficultyId } */
-async function assertCatalogUnused(tx, { topicId, difficultyId }) {
-  const isTopic = topicId !== undefined;
-  const id = isTopic ? topicId : difficultyId;
-  if (isTopic) assertUuid(id);
-  else if (!Number.isInteger(id) || id < 1 || id > 32767) throw new RequestError('BAD_REQUEST');
-
-  const [table, column] = isTopic ? ['topics', 'topic_id'] : ['difficulty_levels', 'difficulty_id'];
-  const { rowCount } = await tx.query(`SELECT 1 FROM ${table} WHERE id = $1 FOR UPDATE`, [id]);
+async function assertCatalogUnused(tx, { topicId }) {
+  assertUuid(topicId);
+  const { rowCount } = await tx.query('SELECT 1 FROM topics WHERE id = $1 FOR UPDATE', [topicId]);
   if (rowCount === 0) throw new RequestError('NOT_FOUND');
   const { rows: [{ used }] } = await tx.query(
-    `SELECT EXISTS (SELECT 1 FROM question_versions WHERE ${column} = $1)
-         OR EXISTS (SELECT 1 FROM exam_blueprint_rules WHERE ${column} = $1)
-         OR EXISTS (SELECT 1 FROM exam_room_rules WHERE ${column} = $1) AS used`, [id]);
-  // audit_logs.entity_id là uuid nên không chứa được id của mức độ
-  if (used) throw forbidden(isTopic ? 'topic' : 'difficulty', isTopic ? id : null, { reason: 'IN_USE' });
+    `SELECT EXISTS (SELECT 1 FROM topics WHERE parent_id = $1)
+         OR EXISTS (SELECT 1 FROM questions WHERE topic_id = $1)
+         OR EXISTS (SELECT 1 FROM attempts WHERE topic_id = $1)
+         OR EXISTS (SELECT 1 FROM exam_rooms WHERE subject_id = $1
+                      OR matrix_config @> jsonb_build_array(jsonb_build_object('topicId', $1::uuid))) AS used`, [topicId]);
+  if (used) throw forbidden('topic', topicId, { reason: 'IN_USE' });
 }
 
 module.exports = {

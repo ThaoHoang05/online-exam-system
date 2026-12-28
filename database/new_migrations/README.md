@@ -5,7 +5,6 @@ Bộ migration này thay thế thiết kế cũ **21 bảng → 10 bảng** cho 
 Mục tiêu thiết kế:
 - **Gọn & chịu tải tốt**: giảm mạnh số bảng và phép `JOIN` khi phát đề / chấm bài cho 5 phòng × 50 sinh viên (~250 thí sinh đồng thời).
 - **Khớp 100% nghiệp vụ & giao diện ChiiExam** đã chốt (3 vai trò: `STUDENT`, `TEACHER` / *Giảng viên*, `ADMIN`).
-- **Tương thích ngược với `backend/auth.js` & `backend/test/harness.js`**: không phải sửa mã nguồn xác thực/phiên đã hoàn thiện.
 - **Sẵn chỗ cho câu hỏi tham số hóa theo MSSV** (`param_spec` ở bảng `questions` và `param_values` ở bảng `attempts`).
 
 > [!CAUTION]
@@ -207,15 +206,10 @@ Ghi lại mọi hành động quan trọng (đăng nhập, thu hồi phiên, c�
 
 ---
 
-## 5. Ma trận tương thích với `backend/` hiện có
+## 5. Dùng với `backend/`
 
-| Module / File | Bảng & cột sử dụng | Tình trạng với `new_migrations` |
-|---|---|---|
-| `backend/auth.js` | `users` (toàn bộ cột kể cả `007_auth.sql`), `user_sessions`, `attempts` (`user_id`, `kind`, `status`, `submitted_at`), `audit_logs` | **Tương thích 100%, không cần sửa code** |
-| `backend/test/harness.js` | `exam_rooms` (`room_code`, `title`, `owner_id`, `duration_seconds`), `room_participants`, `attempts` | **Tương thích 100%, không cần sửa code** |
-| `backend/test/auth.test.js` & `frame.test.js` | Không phụ thuộc DB (riêng `auth.test.js` cần cài `npm install` trong `backend/` để có `bcrypt`) | **Chạy bình thường** |
-
-> Lưu ý trong `backend/test/harness.js`: đang dùng thư mục `database/migrations/`. Nếu bạn muốn chạy integration test trên bộ mới, hãy trỏ tạm `migrations` sang `database/new_migrations/` (bỏ qua `000_drop_old_schema.sql` và `005_seed_admin.sql`).
+- `backend/scripts/migrate.js` chạy `001`–`004` của thư mục này, bỏ qua `000` và `005`; `seed.js` tạo admin. Cách chạy: [database/README.md](../README.md).
+- Kiểm thử tích hợp (`backend/test/harness.js`) cũng dựng CSDL tạm từ thư mục này.
 
 ---
 

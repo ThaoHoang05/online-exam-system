@@ -57,7 +57,7 @@ Quên `action`, viết sai tên quyền, trùng mã hoặc mã lẻ thì backend
 | `assertRoomOwner(ctx, roomId)` | mọi lệnh trên một phòng; kết quả, thống kê của phòng |
 | `assertAttemptOwner(ctx, attemptId)` | làm bài, xem kết quả một bài |
 | `assertQuestionUnused(tx, questionId)` | trước khi xóa câu hỏi |
-| `assertCatalogUnused(tx, { topicId })` hoặc `{ difficultyId }` | trước khi xóa chủ đề, mức độ |
+| `assertCatalogUnused(tx, { topicId })` | trước khi xóa môn, chương, chủ đề |
 
 Hai hàm `...Unused` phải chạy trong cùng transaction với lệnh xóa:
 
@@ -68,6 +68,11 @@ await ctx.transaction(async (tx) => {
   await tx.query('DELETE ...');
 });
 ```
+
+Đề và ma trận lưu dạng JSON, không có khóa ngoại chặn việc xóa, nên hai lệnh ghi sau phải tự khóa trong transaction của mình:
+
+- **Rút đề**: `UPDATE questions SET used_in_exam = true WHERE id = ANY($1)` cùng transaction với `INSERT INTO attempts`, và kiểm `rowCount` đủ số câu (thiếu nghĩa là có câu vừa bị xóa).
+- **Lưu `exam_rooms.matrix_config`**: trước đó `SELECT id FROM topics WHERE id = ANY($1) FOR KEY SHARE`, và kiểm đủ số chủ đề.
 
 Lệnh trả danh sách (`room.list`, `stats.view`...) không có hàm sẵn: tự lọc trong câu SQL theo `ctx.scope`.
 
@@ -105,6 +110,6 @@ const { getSettings } = require('./settings');
 const { max_students_per_room } = getSettings();   // đọc từ bộ nhớ, luôn là giá trị mới nhất
 ```
 
-Giới hạn min–max nằm trong [settings.js](settings.js), không đổi được từ DB.
+Giá trị ban đầu do `new_migrations/001` ghi vào DB. Giới hạn min–max nằm trong [settings.js](settings.js), không đổi được từ DB.
 
-**Phòng thi (CV-22) phải chụp cấu hình vào `exam_rooms.config_snapshot` lúc tạo phòng, rồi chỉ đọc từ đó.** Gọi `getSettings()` khi phòng đang chạy thì admin đổi cấu hình sẽ ảnh hưởng tới phòng đang thi.
+**Phòng thi (CV-22) phải chụp cấu hình vào các cột của `exam_rooms` (`pass_score`, `max_participants`) lúc tạo phòng, rồi chỉ đọc từ đó.** Gọi `getSettings()` khi phòng đang chạy thì admin đổi cấu hình sẽ ảnh hưởng tới phòng đang thi.

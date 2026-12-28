@@ -157,10 +157,10 @@ Mọi thông điệp, cả client ↔ gateway lẫn gateway ↔ backend, đều 
 | `0x20` / `0x21` | ACCOUNT_LIST | C ↔ B | `{"q?","role?","status?","page"}` → `{"items":[...],"total"}`, 20 dòng mỗi trang, `page` từ 1 |
 | `0x22` / `0x23` | ACCOUNT_CREATE_TEACHER | C ↔ B | `{"loginName","displayName","email?"}` → `{"user","tempPassword"}` |
 | `0x24` / `0x25` | ACCOUNT_IMPORT_STUDENTS | C ↔ B | `{"csv","dryRun"}` → `{"created","skipped","errors"}`, xem dưới |
-| `0x26` / `0x27` | ACCOUNT_UPDATE | C ↔ B | `{"userId","op":"setRole"\|"lock"\|"unlock"\|"delete","role?"}` → `{"user"}` |
+| `0x26` / `0x27` | ACCOUNT_UPDATE | C ↔ B | `{"userId","op":"setRole"\|"lock"\|"unlock"\|"delete","role?"}` → `{"user"}`; `unlock` cũng là lệnh duyệt tài khoản `PENDING` |
 | `0x28` / `0x29` | ACCOUNT_RESET_PW | C ↔ B | `{"userId"}` → `{"tempPassword"}` |
 | `0x2A` / `0x2B` | LOG_QUERY | C ↔ B | `{"userId?","from?","to?","action?","result?","cursor?"}` → `{"items","nextCursor"}`, 50 dòng; `from`, `to` dạng `YYYY-MM-DD` theo giờ Việt Nam, tính cả hai ngày |
-| `0x2C` / `0x2D` | CONFIG_GET | C ↔ B | `{}` → `{"settings":{"<khóa>":{"value","min","max","updatedBy","updatedAt"}}}` |
+| `0x2C` / `0x2D` | CONFIG_GET | C ↔ B | `{}` → `{"settings":{"<khóa>":{"value","min","max","updatedBy","updatedAt"}}}`; khóa bật/tắt (`practice_enabled`) không có `min`, `max` |
 | `0x2E` / `0x2F` | CONFIG_SET | C ↔ B | `{"key","value"}` → `{"setting"}` |
 | `0x7F` | ERROR | G/B → C | `{"code":"..."}` |
 | `0x50` | IPC_SEND | B → G | `connId` (8 byte) + `type` (1 byte) + body: đẩy frame tới một client |
@@ -204,12 +204,12 @@ Backend có thể trả thêm:
 |---|---|
 | `BAD_REQUEST`, `UNKNOWN_TYPE` | Payload không phải JSON hoặc thiếu trường; loại chưa có xử lý |
 | `UNAUTHENTICATED` | Chưa đăng nhập mà gửi loại khác `HELLO`, `PING`, `BYE`, `AUTH_LOGIN`, `AUTH_RESUME` |
-| `SESSION_EXPIRED` | Phiên quá `session_idle_seconds` (mặc định 1800) không thao tác, hoặc token lạ |
+| `SESSION_EXPIRED` | Phiên quá `session_idle_minutes` (mặc định 30) không thao tác, hoặc token lạ |
 | `SESSION_REVOKED` | `AUTH_RESUME` với phiên đã bị thu hồi; kèm `reason` |
 | `PASSWORD_CHANGE_REQUIRED` | Còn mật khẩu ban đầu: chỉ được `AUTH_CHANGE_PW`, `AUTH_LOGOUT` |
 | `INVALID_CREDENTIALS` | Sai tên hoặc sai mật khẩu (không phân biệt) |
 | `TEMP_LOCKED` | Sai `max_failed_logins` lần (mặc định 5) trong 15 phút; kèm `retryAfterSeconds` |
-| `ACCOUNT_LOCKED` | Đúng mật khẩu nhưng tài khoản bị admin khóa |
+| `ACCOUNT_LOCKED` | Đúng mật khẩu nhưng tài khoản không ở trạng thái `ACTIVE`: bị khóa, ngừng dùng hoặc đang chờ duyệt |
 | `WRONG_CURRENT_PASSWORD`, `WEAK_PASSWORD`, `SAME_PASSWORD`, `IN_EXAM` | Đổi mật khẩu bị từ chối |
 | `FORBIDDEN` | Sai vai trò, hoặc đối tượng ngoài phạm vi; kèm `reason: "IN_USE"` nếu mục cần xóa đang được dùng |
 | `NOT_FOUND` | Đối tượng không tồn tại |

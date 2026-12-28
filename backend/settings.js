@@ -1,6 +1,7 @@
 'use strict';
 /*
  * Cấu hình hệ thống (FR-42). getSettings() đọc từ bộ nhớ, đổi ngay khi có CONFIG_SET.
+ * Giá trị ban đầu nằm sẵn trong DB (new_migrations/001); initial chỉ dùng cho khóa mà DB không có.
  * min, max là trần cứng: giá trị trong DB vượt trần (sửa bằng tay) bị kéo về trong khoảng khi nạp.
  */
 const { MSG } = require('./frame');
@@ -13,8 +14,10 @@ const RULES = {
   max_waiting_rooms:     { initial: 10, min: 1, max: 20 },
   max_students_per_room: { initial: 50, min: 1, max: 50 },
   default_pass_score:    { initial: 5, min: 0, max: 10, decimals: 2 },
-  // Biến môi trường chỉ dùng khi admin chưa chỉnh lần nào
-  session_idle_seconds:  { initial: Number(process.env.SESSION_IDLE_SECONDS || 1800), min: 300, max: 7200 },
+  practice_enabled:      { initial: true },
+  network_incident_pct:  { initial: 30, min: 1, max: 100 },
+  // Biến môi trường chỉ để kiểm thử, cần thời hạn vài giây
+  session_idle_minutes:  { initial: Number(process.env.SESSION_IDLE_SECONDS || 1800) / 60, min: 5, max: 120 },
   max_failed_logins:     { initial: 5, min: 3, max: 10 },
 };
 
@@ -22,6 +25,7 @@ const values = Object.fromEntries(Object.entries(RULES).map(([key, r]) => [key, 
 const getSettings = () => ({ ...values });
 
 function isValid(key, value) {
+  if (typeof RULES[key].initial === 'boolean') return typeof value === 'boolean';
   return typeof value === 'number' && Number.isFinite(value) && Number(value.toFixed(RULES[key].decimals ?? 0)) === value;
 }
 
@@ -29,7 +33,7 @@ async function loadSettings(db) {
   const { rows } = await db.query('SELECT setting_key AS key, setting_value AS value FROM system_settings');
   for (const { key, value } of rows) {
     if (!Object.hasOwn(RULES, key) || !isValid(key, value)) continue;
-    values[key] = Math.min(Math.max(value, RULES[key].min), RULES[key].max);
+    values[key] = typeof value === 'boolean' ? value : Math.min(Math.max(value, RULES[key].min), RULES[key].max);
   }
 }
 
