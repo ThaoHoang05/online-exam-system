@@ -28,19 +28,20 @@
 /*
  * Dải mã loại thông điệp. Gateway chỉ xét dải, nên thêm loại nghiệp vụ mới không phải sửa gateway.
  * Sửa bảng này thì sửa cùng lúc backend/frame.js.
- *   0x01-0x0F  gateway tự xử lý (HELLO, PING, BYE...)
- *   0x10-0x4F  yêu cầu nghiệp vụ, chuyển sang backend: 0x10 tài khoản/phiên, 0x20 câu hỏi,
- *              0x30 phòng, 0x40 bài làm. Thành công trả mã *_OK liền kề, lỗi trả MSG_ERROR.
+ *   0x01-0x0F  lõi: gateway tự xử lý HELLO, PING, BYE; ECHO, NOTICE đi qua backend
+ *   0x10-0x4F  yêu cầu nghiệp vụ, chuyển sang backend: 0x10 đăng nhập/phiên, 0x20 tài khoản/cấu hình/log,
+ *              0x30 câu hỏi/danh mục, 0x40 phòng thi. Thành công trả mã *_OK liền kề, lỗi trả MSG_ERROR.
  *   0x50-0x5F  IPC gateway <-> backend, client gửi thì bị chặn FORBIDDEN_TYPE
- *   0x60-0x7E  tin backend chủ động đẩy xuống client (corrId = 0)
+ *   0x60-0x7E  yêu cầu nghiệp vụ (tiếp): 0x60 bài thi/đáp án/kết quả, 0x70 luyện tập/thống kê/xuất file
  *   0x7F       MSG_ERROR
+ * Tin backend chủ động đẩy xuống dùng MSG_NOTICE với corrId = 0, phân biệt bằng trường "kind".
  */
 #define MSG_BIZ_FIRST   0x10
 #define MSG_BIZ_LAST    0x4F
 #define MSG_IPC_FIRST   0x50
 #define MSG_IPC_LAST    0x5F
-#define MSG_PUSH_FIRST  0x60
-#define MSG_PUSH_LAST   0x7E
+#define MSG_BIZ2_FIRST  0x60
+#define MSG_BIZ2_LAST   0x7E
 
 enum MsgType {
     MSG_HELLO    = 0x01,  /* client -> server: chào, gửi phiên bản giao thức   */

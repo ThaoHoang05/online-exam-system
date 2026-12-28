@@ -15,7 +15,7 @@ process.env.UV_THREADPOOL_SIZE ??= String(require('node:os').availableParallelis
  *   - trả lời: type = loại trả lời cho client, corrId = đúng ipcId, payload = body
  *   - IPC_SEND (corrId 0): đẩy một frame tới client connId bất kỳ lúc nào
  *
- * Kết nối chưa đăng nhập chỉ gửi được AUTH_LOGIN, AUTH_RESUME (HELLO, PING do gateway tự trả lời); xem auth.js.
+ * Kết nối chưa đăng nhập chỉ gửi được AUTH_LOGIN, AUTH_RESUME (HELLO, PING do gateway tự trả lời); xem auth/index.js.
  *
  * EXAM_TEST=1 (chỉ để kiểm thử): gửi ECHO không cần đăng nhập, không bắt buộc có DATABASE_URL, và bật
  * hai lệnh trong ECHO: body.delayMs (trả lời chậm), body.pushAll (đẩy NOTICE cho mọi client).
@@ -25,6 +25,8 @@ const net = require('node:net');
 const { Pool } = require('pg');
 const { MSG, IPC_MAX_PAYLOAD, encodeFrame, FrameDecoder } = require('./frame');
 const { createAuth } = require('./auth');
+const registry = require('./auth/registry');
+// Nạp các file lệnh nghiệp vụ ở đây (mỗi file tự gọi register), ví dụ: require('./rooms');
 
 const args = process.argv.slice(2);
 const socketArg = args.indexOf('--socket');
@@ -42,7 +44,7 @@ if (!(idleSeconds > 0)) {
   process.exit(1);
 }
 
-const clients = new Map();   // connId -> conn, xem auth.js
+const clients = new Map();   // connId -> conn, xem auth/index.js
 let gateway = null;          // socket tới gateway (chỉ một)
 
 function log(...a) {
@@ -96,23 +98,16 @@ function handleRequest(f) {
 
 async function dispatch(conn, type, body, reply) {
   if (conn.closed) return;
-  const denied = await auth.check(conn, type);
-  if (denied && !(TEST_MODE && type === MSG.ECHO)) return reply(MSG.ERROR, { code: denied });
-  if (auth.handles(type)) return auth.handle(conn, type, body, reply);
+  if (type !== MSG.ECHO) return registry.dispatch({ auth, pool }, conn, type, body, reply);
 
-  switch (type) {
-    case MSG.ECHO: {
-      if (TEST_MODE && body && typeof body.pushAll === 'string') {
-        for (const id of clients.keys()) pushTo(id, MSG.NOTICE, { text: body.pushAll, from: conn.connId });
-      }
-      const echo = () => reply(MSG.ECHO_OK, body);
-      if (TEST_MODE && body && Number.isInteger(body.delayMs)) setTimeout(echo, body.delayMs);
-      else echo();
-      return;
-    }
-    default:
-      return reply(MSG.ERROR, { code: 'UNKNOWN_TYPE' });
+  const denied = await auth.check(conn, type);
+  if (denied && !TEST_MODE) return reply(MSG.ERROR, { code: denied });
+  if (TEST_MODE && body && typeof body.pushAll === 'string') {
+    for (const id of clients.keys()) pushTo(id, MSG.NOTICE, { text: body.pushAll, from: conn.connId });
   }
+  const echo = () => reply(MSG.ECHO_OK, body);
+  if (TEST_MODE && body && Number.isInteger(body.delayMs)) setTimeout(echo, body.delayMs);
+  else echo();
 }
 
 function handleFrame(f) {
