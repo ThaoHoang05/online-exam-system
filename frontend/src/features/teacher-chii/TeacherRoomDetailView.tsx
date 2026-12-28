@@ -8,6 +8,7 @@ import { ACCENT_STYLES, SAMPLE_EXAM_QUESTIONS } from "@/features/student-chii/da
 import cardStyles from "@/features/student-chii/chii-cards.module.css";
 import {
   downloadSampleRosterCsv,
+  normalizeNameForCompare,
   parseDelimitedText,
   parseRosterFile,
   validateAndMapRows,
@@ -19,7 +20,9 @@ import {
   OTHER_LECTURERS_RUNNING_ROOMS,
   saveTeacherRooms,
   SYSTEM_MAX_RUNNING_ROOMS,
+  SYSTEM_REGISTERED_STUDENTS,
   TEACHER_ROOM_STATUS_META,
+  type GeneratedPaperPreview,
   type RoomRosterStudent,
   type TeacherRoom,
 } from "./teacherData";
@@ -102,6 +105,9 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
   const [pasteText, setPasteText] = useState("");
   const [toast, setToast] = useState<string | null>(null);
 
+  // Import warning/error log so lecturer sees unregistered students
+  const [importLogs, setImportLogs] = useState<string[]>([]);
+
   // Manual single student add
   const [manualName, setManualName] = useState("");
   const [manualCode, setManualCode] = useState("");
@@ -175,7 +181,7 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
     setImportErr(null);
     try {
       const rawRows = await parseRosterFile(file);
-      const mapped = validateAndMapRows(rawRows, existingCodes);
+      const mapped = validateAndMapRows(rawRows, existingCodes, SYSTEM_REGISTERED_STUDENTS);
       if (mapped.length === 0) {
         setImportErr("File không có dữ liệu thí sinh nào.");
         setParsedRows(null);
@@ -192,7 +198,7 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
   function handleParsePaste() {
     setImportErr(null);
     const rawRows = parseDelimitedText(pasteText);
-    const mapped = validateAndMapRows(rawRows, existingCodes);
+    const mapped = validateAndMapRows(rawRows, existingCodes, SYSTEM_REGISTERED_STUDENTS);
     if (mapped.length === 0) {
       setImportErr("Chưa có dòng dữ liệu nào để phân tích.");
       return;
@@ -206,11 +212,19 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
   function confirmImportRows() {
     if (!parsedRows || !room) return;
     const valid = parsedRows.filter((r) => !r.error);
+    const rejected = parsedRows.filter((r) => Boolean(r.error));
     const remainingSlots = Math.max(0, room.maxParticipants - activeStudents.length);
     const toAdd = valid.slice(0, remainingSlots);
 
+    const newLogEntries = rejected.map(
+      (r) => `Dòng #${r.rowNumber}: ${r.fullName || "(trống)"} (${r.studentCode || "không có MSSV"}) — ${r.error}`
+    );
+    if (newLogEntries.length > 0) {
+      setImportLogs((prev) => [...newLogEntries, ...prev]);
+    }
+
     if (toAdd.length === 0) {
-      setImportErr("Không còn chỗ trống hoặc không có dòng hợp lệ để thêm (tối đa 50 thí sinh/phòng).");
+      setImportErr("Không có dòng hợp lệ nào để thêm (xem Log lỗi bên dưới).");
       return;
     }
 
@@ -227,7 +241,11 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
     updateRoom((r) => ({ ...r, students: [...r.students, ...newEntries] }));
     setParsedRows(null);
     setImportedFileName(null);
-    notify(`Đã thêm thành công ${newEntries.length} thí sinh vào phòng!`);
+    notify(
+      rejected.length > 0
+        ? `Đã thêm ${newEntries.length} thí sinh · bỏ qua ${rejected.length} dòng lỗi (xem Log bên dưới).`
+        : `Đã thêm thành công ${newEntries.length} thí sinh vào phòng!`
+    );
   }
 
   function handleAddManualStudent(e: FormEvent) {
@@ -235,18 +253,32 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
     if (!room) return;
     const name = manualName.trim();
     const code = manualCode.trim();
-    const email = manualEmail.trim().toLowerCase();
+    const rawEmail = manualEmail.trim().toLowerCase();
 
-    if (!name || !code || !email) {
-      setImportErr("Vui lòng nhập đủ Tên, MSSV và Email.");
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setImportErr("Email sinh viên không hợp lệ.");
+    if (!name || !code) {
+      setImportErr("Vui lòng nhập đủ Tên và MSSV (Email có thể để trống hoặc khác).");
       return;
     }
     if (existingCodes.has(code.toLowerCase())) {
-      setImportErr("MSSV này đã có trong danh sách phòng.");
+      const msg = `${name} (${code}) — MSSV đã có trong phòng.`;
+      setImportErr(msg);
+      setImportLogs((prev) => [`Thêm tay: ${msg}`, ...prev]);
+      return;
+    }
+
+    const sysUser = SYSTEM_REGISTERED_STUDENTS.find(
+      (s) => s.studentCode.toLowerCase() === code.toLowerCase()
+    );
+    if (!sysUser) {
+      const msg = `${name} (${code}) — Chưa có tài khoản trong hệ thống!`;
+      setImportErr(msg);
+      setImportLogs((prev) => [`Thêm tay: ${msg}`, ...prev]);
+      return;
+    }
+    if (normalizeNameForCompare(name) !== normalizeNameForCompare(sysUser.fullName)) {
+      const msg = `${name} (${code}) — Sai tên so với hệ thống (${sysUser.fullName}).`;
+      setImportErr(msg);
+      setImportLogs((prev) => [`Thêm tay: ${msg}`, ...prev]);
       return;
     }
     if (activeStudents.length >= room.maxParticipants) {
@@ -261,9 +293,9 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
         ...r.students,
         {
           id: `st-${Date.now()}`,
-          fullName: name,
-          studentCode: code,
-          email,
+          fullName: sysUser.fullName,
+          studentCode: sysUser.studentCode,
+          email: rawEmail || sysUser.email,
           online: false,
           savedAnswers: 0,
           extraMinutes: 0,
@@ -273,7 +305,49 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
     setManualName("");
     setManualCode("");
     setManualEmail("");
-    notify(`Đã thêm thí sinh ${name} (${code}).`);
+    notify(
+      rawEmail && rawEmail !== sysUser.email.toLowerCase()
+        ? `Đã thêm ${sysUser.fullName} (lưu ý: email nhập khác hệ thống nhưng vẫn chấp nhận).`
+        : `Đã thêm thí sinh ${sysUser.fullName} (${sysUser.studentCode}).`
+    );
+  }
+
+  function handleGeneratePapers() {
+    if (!room) return;
+    if (activeStudents.length === 0) {
+      notify("Cần có ít nhất 1 thí sinh trong phòng để rút đề.");
+      return;
+    }
+
+    const now = new Date();
+    const stamp = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()} · ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    const baseLabels = ["A", "B", "C", "D", "E", "F"];
+
+    const papers: GeneratedPaperPreview[] = activeStudents.map((st, idx) => {
+      // Deterministic-feeling unique option shuffle per student
+      const copy = [...baseLabels.slice(0, 4 + (idx % 2))];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = (idx * 7 + i * 3 + Math.floor(Math.random() * (i + 1))) % (i + 1);
+        const tmp = copy[i];
+        copy[i] = copy[j];
+        copy[j] = tmp;
+      }
+      const fp = Math.floor((idx + 1) * 99173 + Math.random() * 0xffffff)
+        .toString(16)
+        .padStart(8, "0")
+        .slice(0, 8);
+      return {
+        studentCode: st.studentCode,
+        fullName: st.fullName,
+        questionCount: room.numQuestions,
+        shuffledOrderLabel: copy.join(" → "),
+        fingerprint: `sha256:${fp}...`,
+        generatedAt: stamp,
+      };
+    });
+
+    updateRoom((r) => ({ ...r, generatedPapers: papers }));
+    notify(`Đã rút đề từ kho Đề thi và tráo thứ tự câu/đáp án riêng cho ${papers.length} thí sinh!`);
   }
 
   function handleRemoveStudent(studentId: string) {
@@ -500,7 +574,7 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
                       Thêm thí sinh bằng file Excel / CSV (Tên · MSSV · Email)
                     </div>
                     <div style={{ fontSize: "0.95rem", fontWeight: 600, color: "var(--ink)" }}>
-                      Hỗ trợ trực tiếp file <strong>.xlsx</strong>, <strong>.csv</strong> hoặc dán bảng từ Excel (tối đa 50 thí sinh / phòng).
+                      Đối chiếu <strong>Tên + MSSV</strong> với tài khoản trong hệ thống (Email có thể trống hoặc khác). Sinh viên chưa có tài khoản sẽ được ghi vào <strong>Log lỗi</strong>.
                     </div>
                   </div>
 
@@ -681,6 +755,28 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
               </div>
             )}
 
+            {importLogs.length > 0 && (
+              <div className={styles.previewBox} style={{ background: "var(--danger-soft)", borderColor: "#f2adb6" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                  <div style={{ fontWeight: 900, color: "#a93241" }}>
+                    Log cảnh báo / thí sinh không thêm được ({importLogs.length})
+                  </div>
+                  <button
+                    type="button"
+                    className={styles.smallBtn}
+                    onClick={() => setImportLogs([])}
+                  >
+                    Xóa log
+                  </button>
+                </div>
+                <ul style={{ margin: 0, paddingLeft: 20, fontSize: "0.92rem", fontWeight: 700, color: "#a93241", display: "flex", flexDirection: "column", gap: 4 }}>
+                  {importLogs.slice(0, 8).map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {/* Current Roster Table */}
             {activeStudents.length === 0 ? (
               <div className={cardStyles.emptyState}>
@@ -758,19 +854,69 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
         {activeTab === "monitor" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             {room.status === "WAITING" && (
-              <div className={cardStyles.joinBox}>
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: "1.14rem", marginBottom: 4 }}>
-                    Phòng đang ở trạng thái Chờ mở
+              <>
+                <div className={cardStyles.joinBox}>
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: "1.14rem", marginBottom: 4 }}>
+                      Phòng đang ở trạng thái Chờ mở
+                    </div>
+                    <div style={{ fontSize: "0.98rem", fontWeight: 600 }}>
+                      Có thể tạo &amp; tráo đề trước giờ thi từ kho Đề thi (hoặc để hệ thống tự rút trước giờ mở {room.drawLeadMin} phút).
+                    </div>
                   </div>
-                  <div style={{ fontSize: "0.98rem", fontWeight: 600 }}>
-                    Đề thi tự động rút và niêm phong AES-256-GCM trước giờ mở {room.drawLeadMin} phút ({activeStudents.length} đề không trùng).
+                  <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                    <button type="button" className="cute-btn cute-btn-blue" onClick={handleGeneratePapers}>
+                      {room.generatedPapers?.length ? "Tráo lại đề" : "Tạo đề trước giờ thi"}
+                    </button>
+                    <button type="button" className="cute-btn cute-btn-primary" onClick={handleStartRoom}>
+                      Bắt đầu phòng thi ngay →
+                    </button>
                   </div>
                 </div>
-                <button type="button" className="cute-btn cute-btn-primary" onClick={handleStartRoom}>
-                  Bắt đầu phòng thi ngay →
-                </button>
-              </div>
+
+                {room.generatedPapers && room.generatedPapers.length > 0 && (
+                  <div className={styles.previewBox}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                      <div style={{ fontWeight: 900, fontSize: "1.06rem" }}>
+                        Đã rút &amp; niêm phong {room.generatedPapers.length} bộ đề riêng (không lộ đáp án đúng)
+                      </div>
+                      <span className={styles.statusOnline}>
+                        ✓ Rút lúc {room.generatedPapers[0].generatedAt}
+                      </span>
+                    </div>
+
+                    <div className={styles.tableWrap}>
+                      <table className={styles.table}>
+                        <thead>
+                          <tr>
+                            <th>MSSV</th>
+                            <th>Thí sinh</th>
+                            <th>Số câu</th>
+                            <th>Hoán vị đáp án mẫu</th>
+                            <th>Dấu vân tay đề</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {room.generatedPapers.slice(0, 6).map((p) => (
+                            <tr key={p.studentCode}>
+                              <td style={{ fontWeight: 700 }}>{p.studentCode}</td>
+                              <td style={{ fontWeight: 800 }}>{p.fullName}</td>
+                              <td>{p.questionCount} câu</td>
+                              <td style={{ fontWeight: 700, color: "#165d84" }}>{p.shuffledOrderLabel}</td>
+                              <td style={{ fontFamily: "ui-monospace, Consolas, monospace", fontSize: "0.86rem" }}>{p.fingerprint}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    {room.generatedPapers.length > 6 && (
+                      <div style={{ fontSize: "0.88rem", fontWeight: 700, color: "var(--ink-muted)" }}>
+                        … và {room.generatedPapers.length - 6} bộ đề khác đã sẵn sàng phát khi bắt đầu thi.
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
             )}
 
             {room.status === "RUNNING" && (
