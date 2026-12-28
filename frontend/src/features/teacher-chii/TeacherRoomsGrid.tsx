@@ -9,6 +9,8 @@ import cardStyles from "@/features/student-chii/chii-cards.module.css";
 import {
   INITIAL_TEACHER_ROOMS,
   loadTeacherRooms,
+  OTHER_LECTURERS_RUNNING_ROOMS,
+  SYSTEM_MAX_RUNNING_ROOMS,
   TEACHER_ROOM_STATUS_META,
   type TeacherRoom,
   type TeacherRoomStatus,
@@ -40,10 +42,11 @@ export function TeacherRoomsGrid() {
     setRooms(loadTeacherRooms());
   }, []);
 
-  const runningCount = useMemo(
+  const myRunningCount = useMemo(
     () => rooms.filter((r) => r.status === "RUNNING").length,
     [rooms]
   );
+  const systemRunningCount = myRunningCount + OTHER_LECTURERS_RUNNING_ROOMS;
 
   const filteredRooms = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -207,18 +210,30 @@ export function TeacherRoomsGrid() {
 
           <div
             style={{
-              padding: "12px 14px",
+              padding: "14px",
               borderRadius: 16,
               background: "var(--bg-cream)",
               border: "2px solid var(--border)",
-              fontSize: "0.9rem",
+              fontSize: "0.92rem",
               fontWeight: 700,
               color: "var(--ink)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
             }}
           >
-            Phòng đang thi: <strong>{runningCount} / 5</strong>
-            <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--ink-muted)", marginTop: 2 }}>
-              Tối đa 50 thí sinh / phòng
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span>Phòng của tôi</span>
+              <strong style={{ color: "#1e78a8" }}>{myRunningCount} / {SYSTEM_MAX_RUNNING_ROOMS}</strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 6, borderTop: "1.5px dashed var(--border-strong)" }}>
+              <span>Toàn hệ thống</span>
+              <strong style={{ color: systemRunningCount >= SYSTEM_MAX_RUNNING_ROOMS ? "#b93b4b" : "#1d7a52" }}>
+                {systemRunningCount} / {SYSTEM_MAX_RUNNING_ROOMS}
+              </strong>
+            </div>
+            <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--ink-muted)" }}>
+              Đang thi · Tối đa 50 SV / phòng
             </div>
           </div>
         </aside>

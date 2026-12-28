@@ -95,12 +95,12 @@ export type PracticeSubject = {
 };
 
 export const CURRENT_STUDENT = {
-  id: "sv-20235802",
-  fullName: "Dương Hạnh Nhi",
-  shortName: "Hạnh Nhi",
-  studentCode: "20235802",
-  username: "hanhnhi2023",
-  email: "nhi.dh235802@sis.hust.edu.vn",
+  id: "sv-20235101",
+  fullName: "Nguyễn Minh Anh",
+  shortName: "Minh Anh",
+  studentCode: "20235101",
+  username: "minhanh2023",
+  email: "anh.nm235101@sis.hust.edu.vn",
   role: "Sinh viên",
   avatarMood: "happy" as const,
 };

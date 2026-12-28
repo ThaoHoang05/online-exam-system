@@ -6,6 +6,7 @@ import {
 } from "@/features/student-chii/data";
 
 export type TeacherRoomStatus = "WAITING" | "RUNNING" | "CLOSED";
+export type QuestionBankKind = "EXAM" | "PRACTICE";
 
 export type RoomRosterStudent = {
   id: string;
@@ -62,7 +63,7 @@ export type BankQuestion = ExamQuestion & {
   subjectId: string;
   chapterId: string;
   topicId: string;
-  forPractice: boolean;
+  bank: QuestionBankKind;
   hidden: boolean;
   usedInExam: boolean;
   correctRate?: number;
@@ -93,8 +94,12 @@ export const CURRENT_TEACHER = {
   shortName: "Minh Tuấn",
   username: "gv_minhtuan",
   email: "tuan.nguyenminh@hust.edu.vn",
-  role: "Giáo viên",
+  role: "Giảng viên",
 };
+
+/** Simulated active rooms currently running under OTHER lecturers across the server */
+export const OTHER_LECTURERS_RUNNING_ROOMS = 2;
+export const SYSTEM_MAX_RUNNING_ROOMS = 5;
 
 export const TEACHER_ROOM_STATUS_META: Record<
   TeacherRoomStatus,
@@ -107,6 +112,143 @@ export const TEACHER_ROOM_STATUS_META: Record<
 
 function ts(year: number, month: number, day: number, hour = 8, minute = 0) {
   return new Date(year, month - 1, day, hour, minute).getTime();
+}
+
+const MOCK_NAMES: string[] = [
+  "Nguyễn Minh Anh",
+  "Trần Quốc Huy",
+  "Phạm Gia Hân",
+  "Lê Khánh Vy",
+  "Đỗ Tuấn Kiệt",
+  "Vũ Mai Linh",
+  "Hoàng Đức Anh",
+  "Đinh Ngọc Hà",
+  "Bùi Quang Minh",
+  "Nguyễn Phương Chi",
+  "Trần Hải Đăng",
+  "Lê Bảo Trâm",
+  "Phạm Minh Khôi",
+  "Đặng Thùy Dương",
+  "Vũ Nhật Nam",
+  "Nguyễn Gia Bảo",
+  "Trần Thu Trang",
+  "Đỗ Hải Yến",
+  "Lê Đức Huy",
+  "Hoàng Khánh Linh",
+  "Bùi Tiến Dũng",
+  "Phan Mỹ Duyên",
+  "Nguyễn Tuấn Đạt",
+  "Trần Lan Phương",
+  "Phạm Quốc Bảo",
+  "Vũ Thanh Tùng",
+  "Lê Hồng Nhung",
+  "Đinh Gia Huy",
+  "Nguyễn Hoài An",
+  "Trần Minh Quân",
+  "Đỗ Phương Anh",
+  "Hoàng Việt Anh",
+  "Bùi Khánh An",
+  "Phan Trung Kiên",
+  "Lê Thu Hà",
+  "Nguyễn Trọng Nghĩa",
+];
+
+function slugifyName(fullName: string): string {
+  const parts = fullName
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .split(/\s+/);
+  const last = parts[parts.length - 1] ?? "sv";
+  const initials = parts
+    .slice(0, -1)
+    .map((p) => p[0] ?? "")
+    .join("");
+  return `${last}.${initials}`;
+}
+
+function generateMockStudents(
+  prefix: string,
+  count: number,
+  mode: "WAITING" | "RUNNING" | "CLOSED",
+  numQuestions = 6
+): RoomRosterStudent[] {
+  return Array.from({ length: count }, (_, i) => {
+    const fullName = MOCK_NAMES[i % MOCK_NAMES.length];
+    const studentCode = String(20235101 + i);
+    const email = `${slugifyName(fullName)}${studentCode.slice(2)}@sis.hust.edu.vn`;
+
+    if (mode === "WAITING") {
+      return {
+        id: `${prefix}-${i + 1}`,
+        fullName,
+        studentCode,
+        email,
+        online: false,
+        savedAnswers: 0,
+        extraMinutes: 0,
+      };
+    }
+
+    if (mode === "RUNNING") {
+      const online = i % 7 !== 3; // ~14% offline -> healthy room
+      const savedAnswers = Math.min(numQuestions, 2 + ((i * 3) % (numQuestions - 1)));
+      const extraMinutes = i % 11 === 0 ? 2 : 0;
+      return {
+        id: `${prefix}-${i + 1}`,
+        fullName,
+        studentCode,
+        email,
+        online,
+        savedAnswers,
+        extraMinutes,
+      };
+    }
+
+    // CLOSED room with realistic varied scores & answers
+    const pattern = i % 6;
+    const correctCount =
+      pattern === 0 ? numQuestions
+      : pattern === 1 ? numQuestions - 1
+      : pattern === 2 ? numQuestions - 1
+      : pattern === 3 ? Math.max(1, numQuestions - 2)
+      : pattern === 4 ? Math.max(1, numQuestions - 3)
+      : Math.max(0, numQuestions - 4);
+    const answeredCount = Math.min(numQuestions, Math.max(correctCount, numQuestions - (i % 2)));
+    const score = Math.round((correctCount / numQuestions) * 1000) / 100;
+    const durationMin = 12 + (i % 9);
+
+    const sampleAnswers: Record<string, string> = {
+      "q-1": correctCount >= 1 ? "o1a" : "o1b",
+      "q-2": correctCount >= 2 ? "o2b" : "o2a",
+      "q-3": correctCount >= 3 ? "62" : "64",
+      "q-4": correctCount >= 4 ? "o4b" : "o4a",
+      "q-5": correctCount >= 5 ? "o5a" : "o5b",
+      "q-6": correctCount >= 6 ? "o6b" : "o6c",
+    };
+
+    return {
+      id: `${prefix}-${i + 1}`,
+      fullName,
+      studentCode,
+      email,
+      online: false,
+      savedAnswers: answeredCount,
+      extraMinutes: 0,
+      submission: {
+        startedAt: "16/11/2026 · 13:30",
+        submittedAt: `16/11/2026 · 13:${String(30 + durationMin).padStart(2, "0")}`,
+        durationMin,
+        answeredCount,
+        correctCount,
+        score,
+        passed: score >= 5.0,
+        answers: sampleAnswers,
+        changeCount: 1 + (i % 5),
+      },
+    };
+  });
 }
 
 export const INITIAL_BANK_SUBJECTS: BankSubject[] = PRACTICE_SUBJECTS.map((s, idx) => ({
@@ -122,266 +264,128 @@ export const INITIAL_BANK_SUBJECTS: BankSubject[] = PRACTICE_SUBJECTS.map((s, id
 }));
 
 export const INITIAL_BANK_QUESTIONS: BankQuestion[] = [
+  // EXAM bank (private, used for official exam rooms)
   {
     ...SAMPLE_EXAM_QUESTIONS[0],
-    id: "bq-1",
+    id: "bq-ex-1",
     subjectId: "subj-lpm",
     chapterId: "ch-lpm-2",
     topicId: "t-lpm-2-2",
-    forPractice: true,
+    bank: "EXAM",
     hidden: false,
     usedInExam: true,
     correctRate: 88,
   },
   {
     ...SAMPLE_EXAM_QUESTIONS[1],
-    id: "bq-2",
+    id: "bq-ex-2",
     subjectId: "subj-lpm",
     chapterId: "ch-lpm-3",
     topicId: "t-lpm-3-2",
-    forPractice: true,
+    bank: "EXAM",
     hidden: false,
     usedInExam: true,
     correctRate: 74,
   },
   {
     ...SAMPLE_EXAM_QUESTIONS[3],
-    id: "bq-3",
+    id: "bq-ex-3",
     subjectId: "subj-lpm",
     chapterId: "ch-lpm-4",
     topicId: "t-lpm-4-2",
-    forPractice: true,
+    bank: "EXAM",
     hidden: false,
     usedInExam: true,
     correctRate: 81,
   },
   {
-    ...SAMPLE_EXAM_QUESTIONS[5],
-    id: "bq-4",
-    subjectId: "subj-lpm",
-    chapterId: "ch-lpm-4",
-    topicId: "t-lpm-4-1",
-    forPractice: true,
-    hidden: false,
-    usedInExam: false,
-    correctRate: 92,
-  },
-  {
-    id: "bq-5",
+    id: "bq-ex-4",
     subjectId: "subj-lpm",
     chapterId: "ch-lpm-1",
     topicId: "t-lpm-1-1",
+    bank: "EXAM",
     kind: "choice",
     topic: "1. Khái niệm socket và mô hình client-server",
     level: "EASY",
     content: [{ type: "text", value: "Hàm hệ thống nào dùng để gắn một socket với địa chỉ IP và cổng cục bộ trên server?" }],
     options: [
-      { id: "bq5a", label: "A", content: [{ type: "text", value: "bind()" }] },
-      { id: "bq5b", label: "B", content: [{ type: "text", value: "connect()" }] },
-      { id: "bq5c", label: "C", content: [{ type: "text", value: "accept()" }] },
-      { id: "bq5d", label: "D", content: [{ type: "text", value: "shutdown()" }] },
+      { id: "bqex4a", label: "A", content: [{ type: "text", value: "bind()" }] },
+      { id: "bqex4b", label: "B", content: [{ type: "text", value: "connect()" }] },
+      { id: "bqex4c", label: "C", content: [{ type: "text", value: "accept()" }] },
+      { id: "bqex4d", label: "D", content: [{ type: "text", value: "shutdown()" }] },
     ],
-    correctOptionId: "bq5a",
+    correctOptionId: "bqex4a",
     explanation: "Server gọi socket() -> bind() -> listen() -> accept() để nhận kết nối TCP đến cổng cố định.",
-    forPractice: true,
     hidden: false,
     usedInExam: true,
     correctRate: 95,
   },
+  // PRACTICE bank (public to students in Luyện tập tab)
   {
-    id: "bq-6",
+    ...SAMPLE_EXAM_QUESTIONS[5],
+    id: "bq-pr-1",
+    subjectId: "subj-lpm",
+    chapterId: "ch-lpm-4",
+    topicId: "t-lpm-4-1",
+    bank: "PRACTICE",
+    hidden: false,
+    usedInExam: false,
+    correctRate: 92,
+  },
+  {
+    id: "bq-pr-2",
     subjectId: "subj-lpm",
     chapterId: "ch-lpm-1",
     topicId: "t-lpm-1-2",
+    bank: "PRACTICE",
     kind: "choice",
     topic: "2. TCP socket vs UDP socket",
     level: "MEDIUM",
     content: [{ type: "text", value: "Tùy chọn `TCP_NODELAY` trên socket TCP có tác dụng gì trong hệ thống thi trực tuyến?" }],
     options: [
-      { id: "bq6a", label: "A", content: [{ type: "text", value: "Tắt thuật toán Nagle để gửi ngay các gói ACK/câu trả lời nhỏ mà không chờ gom gói." }] },
-      { id: "bq6b", label: "B", content: [{ type: "text", value: "Tăng kích thước cửa sổ nhận lên tối đa 64 MB." }] },
-      { id: "bq6c", label: "C", content: [{ type: "text", value: "Tự động mã hóa TLS 1.3 trên kernel." }] },
-      { id: "bq6d", label: "D", content: [{ type: "text", value: "Biến kết nối TCP thành kết nối không trạng thái như UDP." }] },
+      { id: "bqpr2a", label: "A", content: [{ type: "text", value: "Tắt thuật toán Nagle để gửi ngay các gói ACK/câu trả lời nhỏ mà không chờ gom gói." }] },
+      { id: "bqpr2b", label: "B", content: [{ type: "text", value: "Tăng kích thước cửa sổ nhận lên tối đa 64 MB." }] },
+      { id: "bqpr2c", label: "C", content: [{ type: "text", value: "Tự động mã hóa TLS 1.3 trên kernel." }] },
+      { id: "bqpr2d", label: "D", content: [{ type: "text", value: "Biến kết nối TCP thành kết nối không trạng thái như UDP." }] },
     ],
-    correctOptionId: "bq6a",
-    explanation: "Tắt Nagle giúp các gói tin nhỏ khoảng ~100 byte (lưu từng câu trả lời) đi ngay không bị trễ 40-200ms.",
-    forPractice: true,
+    correctOptionId: "bqpr2a",
+    explanation: "Tắt Nagle giúp các gói tin nhỏ khoảng ~100 byte đi ngay không bị trễ 40-200ms.",
     hidden: false,
     usedInExam: false,
     correctRate: 79,
   },
   {
     ...SAMPLE_EXAM_QUESTIONS[2],
-    id: "bq-7",
+    id: "bq-ex-5",
     subjectId: "subj-mmt",
     chapterId: "ch-mmt-4",
     topicId: "t-mmt-4-1",
-    forPractice: true,
+    bank: "EXAM",
     hidden: false,
     usedInExam: true,
     correctRate: 71,
   },
   {
+    ...SAMPLE_EXAM_QUESTIONS[2],
+    id: "bq-pr-3",
+    subjectId: "subj-mmt",
+    chapterId: "ch-mmt-4",
+    topicId: "t-mmt-4-1",
+    bank: "PRACTICE",
+    hidden: false,
+    usedInExam: false,
+    correctRate: 78,
+  },
+  {
     ...SAMPLE_EXAM_QUESTIONS[4],
-    id: "bq-8",
+    id: "bq-ex-6",
     subjectId: "subj-attt",
     chapterId: "ch-attt-2",
     topicId: "t-attt-2-1",
-    forPractice: false,
+    bank: "EXAM",
     hidden: false,
     usedInExam: true,
     correctRate: 64,
-  },
-];
-
-const SAMPLE_STUDENTS_RUNNING: RoomRosterStudent[] = [
-  {
-    id: "st-1",
-    fullName: "Hoàng Thị Phương Thảo",
-    studentCode: "20235836",
-    email: "thao.htp235836@sis.hust.edu.vn",
-    online: true,
-    savedAnswers: 5,
-    extraMinutes: 0,
-  },
-  {
-    id: "st-2",
-    fullName: "Ngô Thanh Ngân",
-    studentCode: "20235794",
-    email: "ngan.nt235794@sis.hust.edu.vn",
-    online: true,
-    savedAnswers: 6,
-    extraMinutes: 0,
-  },
-  {
-    id: "st-3",
-    fullName: "Dương Hạnh Nhi",
-    studentCode: "20235802",
-    email: "nhi.dh235802@sis.hust.edu.vn",
-    online: true,
-    savedAnswers: 4,
-    extraMinutes: 0,
-  },
-  {
-    id: "st-4",
-    fullName: "Trần Minh Quân",
-    studentCode: "20235711",
-    email: "quan.tm235711@sis.hust.edu.vn",
-    online: false,
-    savedAnswers: 3,
-    extraMinutes: 2,
-  },
-  {
-    id: "st-5",
-    fullName: "Lê Thu Hà",
-    studentCode: "20235689",
-    email: "ha.lt235689@sis.hust.edu.vn",
-    online: true,
-    savedAnswers: 5,
-    extraMinutes: 0,
-  },
-];
-
-const SAMPLE_STUDENTS_CLOSED: RoomRosterStudent[] = [
-  {
-    id: "stc-1",
-    fullName: "Hoàng Thị Phương Thảo",
-    studentCode: "20235836",
-    email: "thao.htp235836@sis.hust.edu.vn",
-    online: false,
-    savedAnswers: 6,
-    extraMinutes: 0,
-    submission: {
-      startedAt: "16/11/2026 · 13:30",
-      submittedAt: "16/11/2026 · 13:46",
-      durationMin: 16,
-      answeredCount: 6,
-      correctCount: 6,
-      score: 10.0,
-      passed: true,
-      answers: { "q-1": "o1a", "q-2": "o2b", "q-3": "62", "q-4": "o4b", "q-5": "o5a", "q-6": "o6b" },
-      changeCount: 2,
-    },
-  },
-  {
-    id: "stc-2",
-    fullName: "Ngô Thanh Ngân",
-    studentCode: "20235794",
-    email: "ngan.nt235794@sis.hust.edu.vn",
-    online: false,
-    savedAnswers: 6,
-    extraMinutes: 0,
-    submission: {
-      startedAt: "16/11/2026 · 13:30",
-      submittedAt: "16/11/2026 · 13:48",
-      durationMin: 18,
-      answeredCount: 6,
-      correctCount: 5,
-      score: 8.33,
-      passed: true,
-      answers: { "q-1": "o1a", "q-2": "o2b", "q-3": "62", "q-4": "o4b", "q-5": "o5a", "q-6": "o6c" },
-      changeCount: 4,
-    },
-  },
-  {
-    id: "stc-3",
-    fullName: "Dương Hạnh Nhi",
-    studentCode: "20235802",
-    email: "nhi.dh235802@sis.hust.edu.vn",
-    online: false,
-    savedAnswers: 6,
-    extraMinutes: 0,
-    submission: {
-      startedAt: "16/11/2026 · 13:30",
-      submittedAt: "16/11/2026 · 13:47",
-      durationMin: 17,
-      answeredCount: 6,
-      correctCount: 5,
-      score: 8.33,
-      passed: true,
-      answers: { "q-1": "o1a", "q-2": "o2b", "q-3": "64", "q-4": "o4b", "q-5": "o5a", "q-6": "o6b" },
-      changeCount: 1,
-    },
-  },
-  {
-    id: "stc-4",
-    fullName: "Trần Minh Quân",
-    studentCode: "20235711",
-    email: "quan.tm235711@sis.hust.edu.vn",
-    online: false,
-    savedAnswers: 5,
-    extraMinutes: 0,
-    submission: {
-      startedAt: "16/11/2026 · 13:31",
-      submittedAt: "16/11/2026 · 13:50",
-      durationMin: 19,
-      answeredCount: 5,
-      correctCount: 4,
-      score: 6.67,
-      passed: true,
-      answers: { "q-1": "o1a", "q-2": "o2a", "q-3": "62", "q-4": "o4b", "q-5": "o5a", "q-6": "" },
-      changeCount: 5,
-    },
-  },
-  {
-    id: "stc-5",
-    fullName: "Phạm Quốc Bảo",
-    studentCode: "20235901",
-    email: "bao.pq235901@sis.hust.edu.vn",
-    online: false,
-    savedAnswers: 4,
-    extraMinutes: 0,
-    submission: {
-      startedAt: "16/11/2026 · 13:32",
-      submittedAt: "16/11/2026 · 13:50",
-      durationMin: 18,
-      answeredCount: 4,
-      correctCount: 2,
-      score: 3.33,
-      passed: false,
-      answers: { "q-1": "o1a", "q-2": "o2c", "q-3": "30", "q-4": "o4b", "q-5": "", "q-6": "" },
-      changeCount: 3,
-    },
   },
 ];
 
@@ -406,7 +410,7 @@ export const INITIAL_TEACHER_ROOMS: TeacherRoom[] = [
     matrix: [
       { topicId: "t-lpm-2-2", topicTitle: "2. Length-prefix framing và header nhị phân", easy: 2, medium: 2, hard: 2 },
     ],
-    students: SAMPLE_STUDENTS_CLOSED,
+    students: generateMockStudents("stc", 34, "CLOSED", 6),
   },
   {
     id: "troom-lpm-gk",
@@ -430,7 +434,7 @@ export const INITIAL_TEACHER_ROOMS: TeacherRoom[] = [
       { topicId: "t-lpm-2-2", topicTitle: "2. Length-prefix framing và header nhị phân", easy: 1, medium: 1, hard: 0 },
       { topicId: "t-lpm-3-2", topicTitle: "2. Hàng đợi ghi & quản lý EPOLLOUT", easy: 0, medium: 1, hard: 1 },
     ],
-    students: SAMPLE_STUDENTS_RUNNING,
+    students: generateMockStudents("str", 36, "RUNNING", 6),
   },
   {
     id: "troom-mmt-lab",
@@ -453,26 +457,7 @@ export const INITIAL_TEACHER_ROOMS: TeacherRoom[] = [
       { topicId: "t-mmt-1-1", topicTitle: "1. Khái niệm cơ bản về mạng máy tính", easy: 2, medium: 2, hard: 1 },
       { topicId: "t-mmt-4-1", topicTitle: "1. Chia địa chỉ IP / CIDR", easy: 1, medium: 2, hard: 2 },
     ],
-    students: [
-      {
-        id: "stw-1",
-        fullName: "Hoàng Thị Phương Thảo",
-        studentCode: "20235836",
-        email: "thao.htp235836@sis.hust.edu.vn",
-        online: false,
-        savedAnswers: 0,
-        extraMinutes: 0,
-      },
-      {
-        id: "stw-2",
-        fullName: "Dương Hạnh Nhi",
-        studentCode: "20235802",
-        email: "nhi.dh235802@sis.hust.edu.vn",
-        online: false,
-        savedAnswers: 0,
-        extraMinutes: 0,
-      },
-    ],
+    students: generateMockStudents("stw", 32, "WAITING", 10),
   },
   {
     id: "troom-lpm-ck",
@@ -500,9 +485,9 @@ export const INITIAL_TEACHER_ROOMS: TeacherRoom[] = [
   },
 ];
 
-const ROOMS_STORAGE_KEY = "chii-teacher-rooms-v1";
-const SUBJECTS_STORAGE_KEY = "chii-teacher-subjects-v1";
-const QUESTIONS_STORAGE_KEY = "chii-teacher-questions-v1";
+const ROOMS_STORAGE_KEY = "chii-teacher-rooms-v2";
+const SUBJECTS_STORAGE_KEY = "chii-teacher-subjects-v2";
+const QUESTIONS_STORAGE_KEY = "chii-teacher-questions-v2";
 
 export function loadTeacherRooms(): TeacherRoom[] {
   if (typeof window === "undefined") return INITIAL_TEACHER_ROOMS;
@@ -566,9 +551,12 @@ export function saveBankQuestions(questions: BankQuestion[]) {
 
 export function countSubjectQuestions(
   subjectId: string,
-  questions: BankQuestion[]
+  questions: BankQuestion[],
+  bank?: QuestionBankKind
 ): { total: number; byLevel: Record<DifficultyLevel, number> } {
-  const list = questions.filter((q) => q.subjectId === subjectId && !q.hidden);
+  const list = questions.filter(
+    (q) => q.subjectId === subjectId && !q.hidden && (!bank || q.bank === bank)
+  );
   return {
     total: list.length,
     byLevel: {

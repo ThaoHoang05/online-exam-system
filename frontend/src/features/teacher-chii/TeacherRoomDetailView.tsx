@@ -16,13 +16,70 @@ import {
 import styles from "./teacher.module.css";
 import {
   loadTeacherRooms,
+  OTHER_LECTURERS_RUNNING_ROOMS,
   saveTeacherRooms,
+  SYSTEM_MAX_RUNNING_ROOMS,
   TEACHER_ROOM_STATUS_META,
   type RoomRosterStudent,
   type TeacherRoom,
 } from "./teacherData";
 
 type RoomTab = "roster" | "monitor" | "results";
+const TABLE_PAGE_SIZE = 10;
+
+function TablePager({
+  page,
+  totalItems,
+  pageSize = TABLE_PAGE_SIZE,
+  onChange,
+}: {
+  page: number;
+  totalItems: number;
+  pageSize?: number;
+  onChange: (next: number) => void;
+}) {
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  if (totalPages <= 1) return null;
+  const start = (page - 1) * pageSize + 1;
+  const end = Math.min(totalItems, page * pageSize);
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", paddingTop: 4 }}>
+      <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--ink-muted)" }}>
+        Hiển thị {start}–{end} / {totalItems} thí sinh
+      </span>
+      <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+        <button
+          type="button"
+          className={styles.smallBtn}
+          disabled={page <= 1}
+          onClick={() => onChange(page - 1)}
+        >
+          ← Trước
+        </button>
+        {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+          <button
+            key={p}
+            type="button"
+            onClick={() => onChange(p)}
+            className={`${styles.smallBtn} ${p === page ? styles.smallBtnBlue : ""}`}
+            style={{ minWidth: 38 }}
+          >
+            {p}
+          </button>
+        ))}
+        <button
+          type="button"
+          className={styles.smallBtn}
+          disabled={page >= totalPages}
+          onClick={() => onChange(page + 1)}
+        >
+          Sau →
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function RoomMascot({ accent }: { accent: string }) {
   if (accent === "blue" || accent === "mint") return <HachiCat size={70} />;
@@ -53,6 +110,11 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
   // Extend time modal (> 2 min requires confirmation per BR-23)
   const [extendTarget, setExtendTarget] = useState<{ type: "room" | "student"; studentId?: string; name: string } | null>(null);
   const [extendMinutes, setExtendMinutes] = useState(5);
+
+  // Pagination per tab (10 students/page)
+  const [rosterPage, setRosterPage] = useState(1);
+  const [monitorPage, setMonitorPage] = useState(1);
+  const [resultsPage, setResultsPage] = useState(1);
 
   // View student submission detail modal
   const [inspectStudent, setInspectStudent] = useState<RoomRosterStudent | null>(null);
@@ -223,9 +285,10 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
 
   function handleStartRoom() {
     if (!room) return;
-    const runningNow = rooms.filter((r) => r.status === "RUNNING").length;
-    if (runningNow >= 5) {
-      notify("Hệ thống đang có tối đa 5 phòng thi cùng lúc (ROOM_LIMIT).");
+    const myRunning = rooms.filter((r) => r.status === "RUNNING").length;
+    const serverRunning = myRunning + OTHER_LECTURERS_RUNNING_ROOMS;
+    if (serverRunning >= SYSTEM_MAX_RUNNING_ROOMS) {
+      notify(`Toàn hệ thống đã đạt giới hạn ${SYSTEM_MAX_RUNNING_ROOMS} phòng đang thi cùng lúc (ROOM_LIMIT).`);
       return;
     }
     if (activeStudents.length === 0) {
@@ -482,7 +545,7 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
                       className={styles.textarea}
                       value={pasteText}
                       onChange={(e) => setPasteText(e.target.value)}
-                      placeholder={"Hoàng Thị Phương Thảo\t20235836\tthao.htp235836@sis.hust.edu.vn\nNgô Thanh Ngân\t20235794\tngan.nt235794@sis.hust.edu.vn"}
+                      placeholder={"Nguyễn Minh Anh\t20235101\tanh.nm235101@sis.hust.edu.vn\nTrần Quốc Huy\t20235102\thuy.tq235102@sis.hust.edu.vn"}
                     />
                     <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
                       <button type="button" className="cute-btn cute-btn-soft" onClick={() => setPasteOpen(false)}>
@@ -625,40 +688,45 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
                 <p style={{ margin: 0 }}>Phòng thi chưa có thí sinh nào. Hãy tải file Excel ở trên nhé!</p>
               </div>
             ) : (
-              <div className={styles.tableWrap}>
-                <table className={styles.table}>
-                  <thead>
-                    <tr>
-                      <th style={{ width: 64 }}>STT</th>
-                      <th>Tên</th>
-                      <th>MSSV</th>
-                      <th>Email</th>
-                      {room.status === "WAITING" && <th style={{ width: 110, textAlign: "right" }}>Thao tác</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {activeStudents.map((st, idx) => (
-                      <tr key={st.id}>
-                        <td>{idx + 1}</td>
-                        <td style={{ fontWeight: 800 }}>{st.fullName}</td>
-                        <td>{st.studentCode}</td>
-                        <td>{st.email}</td>
-                        {room.status === "WAITING" && (
-                          <td style={{ textAlign: "right" }}>
-                            <button
-                              type="button"
-                              className={`${styles.smallBtn} ${styles.smallBtnDanger}`}
-                              onClick={() => handleRemoveStudent(st.id)}
-                            >
-                              Xóa
-                            </button>
-                          </td>
-                        )}
+              <>
+                <div className={styles.tableWrap}>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr>
+                        <th style={{ width: 64 }}>STT</th>
+                        <th>Tên</th>
+                        <th>MSSV</th>
+                        <th>Email</th>
+                        {room.status === "WAITING" && <th style={{ width: 110, textAlign: "right" }}>Thao tác</th>}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {activeStudents
+                        .slice((rosterPage - 1) * TABLE_PAGE_SIZE, rosterPage * TABLE_PAGE_SIZE)
+                        .map((st, idx) => (
+                          <tr key={st.id}>
+                            <td>{(rosterPage - 1) * TABLE_PAGE_SIZE + idx + 1}</td>
+                            <td style={{ fontWeight: 800 }}>{st.fullName}</td>
+                            <td>{st.studentCode}</td>
+                            <td>{st.email}</td>
+                            {room.status === "WAITING" && (
+                              <td style={{ textAlign: "right" }}>
+                                <button
+                                  type="button"
+                                  className={`${styles.smallBtn} ${styles.smallBtnDanger}`}
+                                  onClick={() => handleRemoveStudent(st.id)}
+                                >
+                                  Xóa
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+                <TablePager page={rosterPage} totalItems={activeStudents.length} onChange={setRosterPage} />
+              </>
             )}
 
             {/* Room configuration controls before start */}
@@ -802,7 +870,9 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {room.students.map((st) => (
+                  {room.students
+                    .slice((monitorPage - 1) * TABLE_PAGE_SIZE, monitorPage * TABLE_PAGE_SIZE)
+                    .map((st) => (
                     <tr key={st.id} style={st.kicked ? { opacity: 0.5 } : undefined}>
                       <td style={{ fontWeight: 700 }}>{st.studentCode}</td>
                       <td style={{ fontWeight: 800 }}>{st.fullName}</td>
@@ -856,6 +926,7 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
                 </tbody>
               </table>
             </div>
+            <TablePager page={monitorPage} totalItems={room.students.length} onChange={setMonitorPage} />
           </div>
         )}
 
@@ -947,7 +1018,9 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {activeStudents.map((st) => {
+                  {activeStudents
+                    .slice((resultsPage - 1) * TABLE_PAGE_SIZE, resultsPage * TABLE_PAGE_SIZE)
+                    .map((st) => {
                     const sub = st.submission;
                     return (
                       <tr key={st.id}>
@@ -976,6 +1049,7 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
                 </tbody>
               </table>
             </div>
+            <TablePager page={resultsPage} totalItems={activeStudents.length} onChange={setResultsPage} />
           </div>
         )}
       </article>
