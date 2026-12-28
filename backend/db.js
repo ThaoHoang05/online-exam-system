@@ -1,4 +1,10 @@
 'use strict';
+const { Pool } = require('pg');
+
+function createPool() {
+  return new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 });
+}
+
 /** Chạy fn(tx) trong một transaction: COMMIT khi xong, ROLLBACK khi fn ném lỗi. */
 async function inTransaction(pool, fn) {
   const tx = await pool.connect();
@@ -16,4 +22,4 @@ async function inTransaction(pool, fn) {
   }
 }
 
-module.exports = { inTransaction };
+module.exports = { createPool, inTransaction };

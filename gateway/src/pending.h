@@ -19,7 +19,7 @@ struct Pending {
     int fd;                  /* fd + connId: fd có thể đã được cấp lại cho client khác */
     uint64_t connId;
     uint32_t clientCorrId;   /* corrId gốc của client, trả lời phải mang đúng số này */
-    long long sentMs;        /* lúc gửi sang backend (monoMs), để tính TIMEOUT */
+    long long deadlineMs;    /* quá mốc này (monoMs) thì trả TIMEOUT */
 };
 
 void pendingInit(void);

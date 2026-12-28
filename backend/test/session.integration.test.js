@@ -153,7 +153,7 @@ test('phien: mot phien moi tai khoan, noi lai, het han', { skip, concurrency: tr
   await t.test('goi thang auth.js: sweep, setInExam, revokeSessions', async () => {
     const pushed = [];
     const idleMs = 400;
-    const auth = createAuth({ pool: db, idleMs, log: assert.fail, push: (connId, type, body) => pushed.push({ connId, type, ...body }) });
+    const auth = createAuth({ pool: db, getSettings: () => ({ session_idle_seconds: idleMs / 1000, max_failed_logins: 5 }), log: assert.fail, push: (connId, type, body) => pushed.push({ connId, type, ...body }) });
     const login = async (name, connId) => {
       const userId = await addUser(name);
       const conn = auth.open(connId, '10.0.0.1');
@@ -225,10 +225,10 @@ test('phien: mot phien moi tai khoan, noi lai, het han', { skip, concurrency: tr
   });
 
   await t.test('audit ghi moi lan thu hoi kem ly do; log va audit khong chua token', async () => {
-    const { rows } = await db.query(`SELECT DISTINCT details->>'reason' r FROM audit_logs WHERE action = 'SESSION_REVOKED'`);
+    const { rows } = await db.query(`SELECT DISTINCT details->>'reason' r FROM audit_logs WHERE action = 'session.revoked'`);
     assert.deepEqual(rows.map((x) => x.r).sort(), ['EXPIRED', 'LOGOUT', 'NEW_LOGIN', 'PASSWORD_CHANGED']);
     const n = await one(`SELECT (SELECT count(*) FROM user_sessions WHERE revoked_at IS NOT NULL) AS sessions,
-                                (SELECT count(*) FROM audit_logs WHERE action = 'SESSION_REVOKED') AS audits`);
+                                (SELECT count(*) FROM audit_logs WHERE action = 'session.revoked') AS audits`);
     assert.equal(n.audits, n.sessions);
     const text = readLogs() + (await one(`SELECT string_agg(a::text, E'\\n') s FROM audit_logs a`)).s;
     for (const s of secrets) assert.ok(!text.includes(s), 'lo mat khau hoac token');

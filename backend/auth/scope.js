@@ -81,5 +81,6 @@ async function assertCatalogUnused(tx, { topicId, difficultyId }) {
 }
 
 module.exports = {
+  assertUuid,
   assertQuestionOwner, assertQuestionUnused, assertRoomOwner, assertAttemptOwner, assertCatalogUnused,
 };

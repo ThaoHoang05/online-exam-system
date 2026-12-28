@@ -34,14 +34,15 @@ const EXPECTED = {   //           ADMIN     TEACHER      STUDENT
 function harness() {
   const audits = [];
   let ctx;
-  const auth = { check: async () => null, handles: () => false, audit: async (conn, ...a) => audits.push(a) };
+  const auth = { check: async () => null, handles: () => false };
+  const pool = { query: async (sql, args) => { audits.push(args); } };   // chỉ audit() dùng tới
   return {
     audits,
     handler: async (c) => { ctx = c; },
     async call(conn, type, body = {}) {
       ctx = undefined;
       let r;
-      await dispatch({ auth, pool: null }, conn, type, body, (t, b) => { r = { type: t, body: b }; });
+      await dispatch({ auth, pool }, conn, type, body, (t, b) => { r = { type: t, body: b }; });
       return { ...r, ctx };
     },
   };
@@ -82,7 +83,7 @@ test('tu choi lien tuc: toi da 1 dong audit moi 10 giay cho moi ket noi', async 
   assert.equal(h.audits.length, 2);
   t.mock.timers.tick(10000);
   await h.call(conn, 0x60);
-  assert.deepEqual(h.audits.at(-1), ['log.view', 'DENIED', 'sv', { skippedBefore: 4 }, { type: null, id: null }]);
+  assert.deepEqual(h.audits.at(-1), ['sv', 'access.denied', null, null, 'DENIED', null, '{"permission":"log.view","skippedBefore":4}']);
   assert.ok(!JSON.stringify(h.audits).includes('bi-mat'));
 });
 

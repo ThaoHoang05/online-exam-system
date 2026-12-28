@@ -22,11 +22,14 @@ process.env.UV_THREADPOOL_SIZE ??= String(require('node:os').availableParallelis
  */
 const fs = require('node:fs');
 const net = require('node:net');
-const { Pool } = require('pg');
 const { MSG, IPC_MAX_PAYLOAD, encodeFrame, FrameDecoder } = require('./frame');
+const { createPool } = require('./db');
 const { createAuth } = require('./auth');
 const registry = require('./auth/registry');
+const { getSettings, loadSettings } = require('./settings');
 // Nạp các file lệnh nghiệp vụ ở đây (mỗi file tự gọi register), ví dụ: require('./rooms');
+require('./accounts');
+require('./logs');
 
 const args = process.argv.slice(2);
 const socketArg = args.indexOf('--socket');
@@ -38,8 +41,7 @@ if (!process.env.DATABASE_URL && !TEST_MODE) {
   process.exit(1);
 }
 
-const idleSeconds = Number(process.env.SESSION_IDLE_SECONDS || 1800);
-if (!(idleSeconds > 0)) {
+if (!(getSettings().session_idle_seconds > 0)) {
   console.error('SESSION_IDLE_SECONDS must be a positive number');
   process.exit(1);
 }
@@ -51,9 +53,9 @@ function log(...a) {
   console.log(new Date().toISOString(), ...a);
 }
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 });
+const pool = createPool();
 pool.on('error', (e) => log('database connection lost:', e.message));   // không bắt thì cả backend sập
-const auth = createAuth({ pool, push: pushTo, log, idleMs: idleSeconds * 1000 });
+const auth = createAuth({ pool, push: pushTo, log, getSettings });
 setInterval(auth.sweep, 60 * 1000);
 
 function send(type, corrId, obj) {
@@ -131,9 +133,6 @@ function handleFrame(f) {
   }
 }
 
-// Xóa file socket cũ còn sót lại từ lần chạy trước, nếu không listen sẽ báo EADDRINUSE
-try { fs.unlinkSync(socketPath); } catch {}
-
 const server = net.createServer((sock) => {
   if (gateway) {
     log('second gateway connection refused');
@@ -165,11 +164,31 @@ const server = net.createServer((sock) => {
   sock.on('error', (e) => log('gateway socket error:', e.message));
 });
 
-server.listen(socketPath, () => {
+/** CSDL hỏng thì thoát ngay, thay vì chạy rồi để từng người đăng nhập nhận lỗi */
+async function loadFromDatabase() {
+  try {
+    await loadSettings(pool);
+  } catch (e) {
+    console.error('cannot use the database in DATABASE_URL:', e.message || e.code);
+    if (e.code === '42P01') console.error('Tables are missing. Run: node --env-file=.env backend/scripts/migrate.js');
+    process.exit(1);
+  }
+}
+
+async function start() {
+  if (process.env.DATABASE_URL) await loadFromDatabase();
+  // Xóa file socket cũ còn sót lại từ lần chạy trước, nếu không listen sẽ báo EADDRINUSE
+  try { fs.unlinkSync(socketPath); } catch {}
+  server.listen(socketPath, onListening);
+}
+
+function onListening() {
   // Chỉ tiến trình cùng người dùng mới kết nối được (gateway kiểm tra ngược lại bằng SO_PEERCRED)
   fs.chmodSync(socketPath, 0o600);
   log(`backend listening on ${socketPath} (pid ${process.pid}${TEST_MODE ? ', TEST MODE' : ''})`);
-});
+}
+
+start();
 
 function shutdown(sig) {
   log(`received ${sig}, shutting down`);

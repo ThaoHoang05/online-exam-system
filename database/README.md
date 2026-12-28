@@ -1,39 +1,59 @@
-# PostgreSQL schema migrations
+# Cơ sở dữ liệu
 
-These migrations define the first database schema for the online exam system.
-They run on a local PostgreSQL 17 in Docker (`docker-compose.yml` at the repo root).
+PostgreSQL chạy trên máy, thư viện `pg`, kết nối qua `DATABASE_URL`. Mọi lệnh dưới đây chạy ở **thư mục gốc của repo**.
 
-## Start the database
+## Chạy CSDL
 
-From the repo root:
-
-```bash
-cp .env.example .env          # then change the passwords
-docker compose up -d --wait   # first run applies migrations/*.sql in filename order
-docker compose exec postgres psql -U exam -d exam -c "SELECT login_name, role FROM users"
-```
-
-`006_seed_admin.sql` creates the first ADMIN from `ADMIN_LOGIN` and
-`ADMIN_PASSWORD`. The password is stored as a bcrypt hash. Changing these
-variables later does not change the existing account.
-
-The backend connects with `DATABASE_URL`. Never expose it to the Electron
-renderer, frontend bundle, or source control.
-
-## Add or change a migration
-
-Postgres runs the files only when the data volume is empty. For a new file on a
-database that already has data, apply that one file (keep the data):
+**1. Chuẩn bị** (một lần): cài Node.js ≥ 20.12, rồi
 
 ```bash
-docker compose exec postgres psql -U exam -d exam -v ON_ERROR_STOP=1 --single-transaction -f /docker-entrypoint-initdb.d/007_example.sql
+cd backend && npm ci && cd ..
+cp .env.example .env        # PowerShell: Copy-Item .env.example .env
 ```
 
-If the first start failed halfway, or to start over, **delete all data** and run again:
+Mở `.env`, đổi các mật khẩu, chỉ dùng chữ và số.
+
+**2. Có PostgreSQL**, chọn một trong hai cách:
+
+| | Lệnh |
+|---|---|
+| **Cài trên máy, Ubuntu** | `sudo apt install postgresql`<br>`sudo -u postgres psql < database/create.sql` |
+| **Cài trên máy, Windows** | Cài từ postgresql.org, rồi mở "SQL Shell" hoặc PowerShell có `psql`:<br>`psql -U postgres -f database/create.sql` |
+| **Docker, để demo nhanh** | `docker compose up -d --wait` |
+
+`create.sql` hỏi mật khẩu cho role `exam`: nhập đúng mật khẩu trong `DATABASE_URL`. Không chạy cả hai cách trên cùng một cổng; muốn dùng song song thì đổi `POSTGRES_PORT` và cổng trong `DATABASE_URL`.
+
+**3. Tạo bảng và tài khoản** (cách nào cũng dùng chung):
 
 ```bash
-docker compose down -v && docker compose up -d --wait
+node --env-file=.env backend/scripts/migrate.js
+node --env-file=.env backend/scripts/seed.js
 ```
+
+Seed tạo ADMIN từ `ADMIN_LOGIN` / `ADMIN_PASSWORD` và 5 thí sinh mẫu `sv01`–`sv05` với mật khẩu `DEMO_PASSWORD`, phải đổi ở lần đăng nhập đầu. Cả hai lệnh chạy lại bao nhiêu lần cũng được: không tạo trùng, không đổi mật khẩu đã có. Trong `backend/` có lệnh tắt `npm run db:migrate`, `npm run db:seed`.
+
+Backend chỉ chạy trên Linux hoặc WSL, vì nối với gateway qua Unix socket. PostgreSQL cài bên Windows thì từ WSL có thể không tới được qua `127.0.0.1`; đơn giản nhất là cài PostgreSQL ngay trong WSL.
+
+## Thêm migration
+
+Tạo file `database/migrations/008_ten.sql` rồi chạy lại `migrate.js`. Mỗi file chạy trong một transaction và chỉ một lần; tên file đã chạy nằm trong bảng `schema_migrations`. **Không sửa file đã chạy**, vì máy khác sẽ không chạy lại nó. Số 006 bỏ trống: file cũ tạo admin, nay là `seed.js`.
+
+CSDL đã tạo bằng tay trước khi có `migrate.js` (đã chạy tới 007) thì đánh dấu một lần:
+
+```bash
+node --env-file=.env backend/scripts/migrate.js --baseline 007_auth.sql
+```
+
+## Lỗi hay gặp
+
+| Lỗi | Cách sửa |
+|---|---|
+| `password authentication failed for user "exam"` | Mật khẩu của role khác `DATABASE_URL`. Ubuntu: `sudo -u postgres psql -c '\password exam'` |
+| `ECONNREFUSED` | PostgreSQL chưa chạy. Ubuntu: `sudo systemctl start postgresql`. Docker: `docker compose up -d` |
+| `Tables are missing` | Chưa chạy `migrate.js` |
+| `permission denied to create database` khi chạy kiểm thử | Kiểm thử tự tạo database tạm. Máy phát triển: `sudo -u postgres psql -c 'ALTER ROLE exam CREATEDB'` |
+
+Làm lại từ đầu, **mất hết dữ liệu**: Docker dùng `docker compose down -v`; cài trên máy dùng `sudo -u postgres dropdb exam` rồi chạy lại `create.sql`.
 
 ## Model notes
 

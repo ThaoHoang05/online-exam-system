@@ -36,9 +36,8 @@ register(CMD.BAD, { action: 'question.create', handler: (ctx, p) => scope.assert
 
 test('phan quyen tren CSDL that', { skip }, async (t) => {
   const { db, one, addUser, startExam } = await setup(t);
-  const idleMs = 60000;
   const pushed = [];
-  const auth = createAuth({ pool: db, idleMs, log: assert.fail, push: (connId, type, body) => pushed.push({ connId, type, body }) });
+  const auth = createAuth({ pool: db, getSettings: () => ({ session_idle_seconds: 60, max_failed_logins: 5 }), log: assert.fail, push: (connId, type, body) => pushed.push({ connId, type, body }) });
   let nextConn = 1;
   const send = async (conn, type, body = {}) => {
     let r;
@@ -196,6 +195,6 @@ test('phan quyen tren CSDL that', { skip }, async (t) => {
     const c = await user('gvc', 'TEACHER');
     expectError(await c.send(CMD.Q_EDIT, { questionId: qb.id, answer: 'bi-mat' }), 'FORBIDDEN');
     const row = await one('SELECT * FROM audit_logs WHERE actor_user_id = $1 AND result = $2', [c.id, 'DENIED']);
-    assert.deepEqual([row.action, row.entity_type, row.entity_id, row.client_ip, row.details], ['question.edit', 'question', qb.id, '10.0.0.1', {}]);
+    assert.deepEqual([row.action, row.entity_type, row.entity_id, row.client_ip, row.details], ['access.denied', 'question', qb.id, '10.0.0.1', { permission: 'question.edit' }]);
   });
 });

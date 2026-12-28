@@ -53,6 +53,7 @@ enum MsgType {
     MSG_BYE      = 0x07,  /* client -> server: xin đóng kết nối                */
     MSG_BYE_OK   = 0x08,  /* server -> client: gửi xong thì server đóng        */
     MSG_NOTICE   = 0x09,  /* server -> client: thông báo đẩy xuống, corrId = 0 */
+    MSG_ACCOUNT_IMPORT = 0x24, /* loại nghiệp vụ duy nhất gateway phải biết, vì chờ lâu hơn */
     MSG_ERROR    = 0x7F,  /* server -> client: {"code": "..."}                 */
 
     /* Chỉ dùng trên đường IPC gateway <-> backend, client không bao giờ thấy */
