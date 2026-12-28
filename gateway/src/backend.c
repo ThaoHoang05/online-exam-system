@@ -225,7 +225,7 @@ void backendForward(struct Conn *c, const struct Frame *f){
     p->fd = c->fd;
     p->connId = c->id;
     p->clientCorrId = f->corrId;
-    p->sentMs = monoMs();
+    p->deadlineMs = monoMs() + (f->type == MSG_ACCOUNT_IMPORT ? IMPORT_TIMEOUT_MS : BACKEND_TIMEOUT_MS);
     c->inflight++;
 
     /* Bọc payload mà không copy ra bộ đệm tạm: gửi 3 mảnh  head + body + "}" */
@@ -245,12 +245,12 @@ void backendSweep(long long now){
     int expired = 0;
     for(int s = 0; s < PENDING_MAX; s++){
         struct Pending *p = pendingAt(s);
-        if(p != NULL && now - p->sentMs > BACKEND_TIMEOUT_MS){
+        if(p != NULL && now > p->deadlineMs){
             finish(p, MSG_ERROR, ERR_TIMEOUT, sizeof(ERR_TIMEOUT) - 1);
             expired++;
         }
     }
-    if(expired > 0) printf("[ipc] %d requests timed out after %d ms\n", expired, BACKEND_TIMEOUT_MS);
+    if(expired > 0) printf("[ipc] %d requests timed out\n", expired);
 
     if(gw.ipc == NULL && now >= nextRetryMs){
         backendConnect();

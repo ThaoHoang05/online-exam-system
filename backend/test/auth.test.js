@@ -14,11 +14,12 @@ test('sai mat khau: dem trong cua so 15 phut, lan thu 5 thi khoa 15 phut', () =>
   const at = (min) => new Date(t0.getTime() + min * 60000);
   let s = { count: 0, firstFailedAt: null };
   for (let k = 1; k <= 4; k++) {
-    s = afterFailure(s, at(k - 1));
+    s = afterFailure(s, at(k - 1), 5);
     assert.deepEqual(s, { count: k, firstFailedAt: t0, lockedUntil: null });
   }
-  assert.deepEqual(afterFailure(s, at(14.9)), { count: 0, firstFailedAt: null, lockedUntil: at(29.9) });
-  assert.deepEqual(afterFailure(s, at(15)), { count: 1, firstFailedAt: at(15), lockedUntil: null });
+  assert.deepEqual(afterFailure(s, at(14.9), 5), { count: 0, firstFailedAt: null, lockedUntil: at(29.9) });
+  assert.deepEqual(afterFailure(s, at(4), 6), { count: 5, firstFailedAt: t0, lockedUntil: null });   // ngưỡng lấy từ cấu hình
+  assert.deepEqual(afterFailure(s, at(15), 5), { count: 1, firstFailedAt: at(15), lockedUntil: null });
 });
 
 test('chan theo trang thai dang nhap', () => {

@@ -4,7 +4,10 @@
   "private": true,
   "scripts": {
     "start": "node --env-file=../.env backend.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "db:migrate": "node --env-file=../.env scripts/migrate.js",
+    "db:seed": "node --env-file=../.env scripts/seed.js",
+    "log:prune": "node --env-file=../.env scripts/log-prune.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

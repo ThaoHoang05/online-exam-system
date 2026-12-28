@@ -15,6 +15,7 @@ const { setTimeout: sleep } = require('node:timers/promises');
 const bcrypt = require('bcrypt');
 const { Pool } = require('pg');
 const { MSG, encodeFrame, FrameDecoder } = require('../frame');
+const { migrate } = require('../scripts/migrate');
 
 const ROOT = path.join(__dirname, '..', '..');
 const GATEWAY = path.join(ROOT, 'gateway', 'server');
@@ -105,19 +106,17 @@ async function setup(t, env = {}) {
     for (const c of opened) c.close();
     await stop(gateway);
     await stop(backend);
+    const logs = fs.readFileSync(logFile, 'utf8');
     fs.closeSync(logFd);
     fs.rmSync(dir, { recursive: true });
     await db.end();
     await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
     await admin.end();
+    assert.doesNotMatch(logs, /audit: unknown action/, 'them ten hanh dong vao audit-actions.js');
   });
 
   await admin.query(`CREATE DATABASE ${dbName}`);
-  const migrations = path.join(ROOT, 'database', 'migrations');
-  for (const f of fs.readdirSync(migrations).sort()) {
-    if (f === '006_seed_admin.sql') continue;   // dùng lệnh riêng của psql
-    await db.query(fs.readFileSync(path.join(migrations, f), 'utf8'));
-  }
+  await migrate(db);
   await startBackend();
   gateway = run(GATEWAY, ['-i', '0', '-b', sock, String(port)]);
   await waitReady();

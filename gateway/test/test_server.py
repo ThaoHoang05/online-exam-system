@@ -95,6 +95,7 @@ def closed_by_server(s, timeout=3):
 
 def start_backend(logname):
     env = dict(os.environ, EXAM_TEST="1")
+    env.pop("DATABASE_URL", None)   # bài thử này không cần CSDL
     log = open(logname, "a")
     if os.path.exists(SOCK):
         os.unlink(SOCK)  # socket cũ còn sót thì không biết backend mới đã lên chưa

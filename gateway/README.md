@@ -36,7 +36,7 @@ node --env-file=../.env ../backend/backend.js &   # backend, mặc định nghe 
 ./server 5500                         # gateway nghe cổng 5500
 ./client 127.0.0.1 5500               # client dòng lệnh để thử bằng tay
 
-make test                             # unit test C + JS, kiểm thử tích hợp cho cả 2 bản server
+make test                             # unit test C + JS, kiểm thử tích hợp
 make asan && make test                # chạy lại kiểm thử với AddressSanitizer + UBSan
 make clean                            # xóa file build và log
 ```
@@ -154,6 +154,14 @@ Mọi thông điệp, cả client ↔ gateway lẫn gateway ↔ backend, đều 
 | `0x15` | AUTH_CHANGE_PW_OK | B → C | `{}`, mọi phiên đã bị thu hồi, phải đăng nhập lại |
 | `0x16` | AUTH_RESUME | C → B | `{"token":"..."}`, vào lại phiên cũ sau khi nối lại |
 | `0x17` | AUTH_RESUME_OK | B → C | như AUTH_LOGIN_OK nhưng không có `token` |
+| `0x20` / `0x21` | ACCOUNT_LIST | C ↔ B | `{"q?","role?","status?","page"}` → `{"items":[...],"total"}`, 20 dòng mỗi trang, `page` từ 1 |
+| `0x22` / `0x23` | ACCOUNT_CREATE_TEACHER | C ↔ B | `{"loginName","displayName","email?"}` → `{"user","tempPassword"}` |
+| `0x24` / `0x25` | ACCOUNT_IMPORT_STUDENTS | C ↔ B | `{"csv","dryRun"}` → `{"created","skipped","errors"}`, xem dưới |
+| `0x26` / `0x27` | ACCOUNT_UPDATE | C ↔ B | `{"userId","op":"setRole"\|"lock"\|"unlock"\|"delete","role?"}` → `{"user"}` |
+| `0x28` / `0x29` | ACCOUNT_RESET_PW | C ↔ B | `{"userId"}` → `{"tempPassword"}` |
+| `0x2A` / `0x2B` | LOG_QUERY | C ↔ B | `{"userId?","from?","to?","action?","result?","cursor?"}` → `{"items","nextCursor"}`, 50 dòng; `from`, `to` dạng `YYYY-MM-DD` theo giờ Việt Nam, tính cả hai ngày |
+| `0x2C` / `0x2D` | CONFIG_GET | C ↔ B | `{}` → `{"settings":{"<khóa>":{"value","min","max","updatedBy","updatedAt"}}}` |
+| `0x2E` / `0x2F` | CONFIG_SET | C ↔ B | `{"key","value"}` → `{"setting"}` |
 | `0x7F` | ERROR | G/B → C | `{"code":"..."}` |
 | `0x50` | IPC_SEND | B → G | `connId` (8 byte) + `type` (1 byte) + body: đẩy frame tới một client |
 | `0x51` | IPC_CONN_OPEN | G → B | `{"connId":N,"ip":"..."}` |
@@ -161,7 +169,15 @@ Mọi thông điệp, cả client ↔ gateway lẫn gateway ↔ backend, đều 
 
 C = client, G = gateway, B = backend.
 
-Dải mã (`MSG_*_FIRST/LAST` trong `frame.h`, `RANGE` trong `backend/frame.js`). Gateway chỉ xét dải, nên thêm loại nghiệp vụ không phải sửa gateway:
+**ACCOUNT_IMPORT_STUDENTS** trả ba danh sách, `line` là số dòng trong file (tiêu đề là dòng 1):
+
+- `created`: `{"line","loginName","displayName","studentNo","email","tempPassword"}`. Với `dryRun: true` đây là các dòng *sẽ* được tạo, không có `tempPassword`.
+- `skipped`: `{"line","loginName","studentNo"}`, tài khoản đã có.
+- `errors`: `{"line","loginName","errors":[{"field","code"}]}`, `code` là `REQUIRED`, `INVALID`, `DUPLICATE` (trùng tài khoản đã có), `DUPLICATE_IN_FILE` (kèm `line` của dòng đầu tiên) hoặc `TOO_MANY_COLUMNS`.
+
+`tempPassword` chỉ có trong đúng câu trả lời này, server không lưu lại. Client phải chờ lệnh này tới 60 giây.
+
+Dải mã (`MSG_*_FIRST/LAST` trong `frame.h`, `RANGE` trong `backend/frame.js`). Gateway chỉ xét dải, nên thêm loại nghiệp vụ không phải sửa gateway (ngoại lệ duy nhất: `0x24` được chờ lâu hơn):
 
 | Dải | Dùng cho |
 |---|---|
@@ -178,7 +194,7 @@ Các mã lỗi gateway trả về:
 | `code` | Khi nào |
 |---|---|
 | `SERVICE_UNAVAILABLE` | Backend chưa chạy, vừa sập, hoặc gửi sang backend thất bại |
-| `TIMEOUT` | Backend không trả lời trong 5 giây |
+| `TIMEOUT` | Backend không trả lời trong 5 giây (`ACCOUNT_IMPORT_STUDENTS`: 60 giây) |
 | `BUSY` | Cả 4096 ô chờ của gateway đã đầy |
 | `FORBIDDEN_TYPE` | Client gửi loại trong dải IPC `0x50`–`0x5F` |
 
@@ -188,15 +204,21 @@ Backend có thể trả thêm:
 |---|---|
 | `BAD_REQUEST`, `UNKNOWN_TYPE` | Payload không phải JSON hoặc thiếu trường; loại chưa có xử lý |
 | `UNAUTHENTICATED` | Chưa đăng nhập mà gửi loại khác `HELLO`, `PING`, `BYE`, `AUTH_LOGIN`, `AUTH_RESUME` |
-| `SESSION_EXPIRED` | Phiên quá `SESSION_IDLE_SECONDS` (mặc định 1800) không thao tác, hoặc token lạ |
+| `SESSION_EXPIRED` | Phiên quá `session_idle_seconds` (mặc định 1800) không thao tác, hoặc token lạ |
 | `SESSION_REVOKED` | `AUTH_RESUME` với phiên đã bị thu hồi; kèm `reason` |
 | `PASSWORD_CHANGE_REQUIRED` | Còn mật khẩu ban đầu: chỉ được `AUTH_CHANGE_PW`, `AUTH_LOGOUT` |
 | `INVALID_CREDENTIALS` | Sai tên hoặc sai mật khẩu (không phân biệt) |
-| `TEMP_LOCKED` | Sai 5 lần trong 15 phút; kèm `retryAfterSeconds` |
+| `TEMP_LOCKED` | Sai `max_failed_logins` lần (mặc định 5) trong 15 phút; kèm `retryAfterSeconds` |
 | `ACCOUNT_LOCKED` | Đúng mật khẩu nhưng tài khoản bị admin khóa |
 | `WRONG_CURRENT_PASSWORD`, `WEAK_PASSWORD`, `SAME_PASSWORD`, `IN_EXAM` | Đổi mật khẩu bị từ chối |
 | `FORBIDDEN` | Sai vai trò, hoặc đối tượng ngoài phạm vi; kèm `reason: "IN_USE"` nếu mục cần xóa đang được dùng |
 | `NOT_FOUND` | Đối tượng không tồn tại |
+| `DUPLICATE` | Tạo giảng viên trùng; kèm `field`: `loginName` hoặc `email` |
+| `LAST_ADMIN` | Thao tác làm hệ thống không còn admin nào hoạt động |
+| `SELF_ACTION` | Admin tự khóa, tự hạ quyền hoặc tự xóa mình |
+| `HAS_HISTORY` | Tài khoản đã có dữ liệu nên không xóa được, chỉ khóa được |
+| `IMPORT_TOO_LARGE` | File nhập quá 1000 dòng |
+| `OUT_OF_RANGE` | Giá trị cấu hình ngoài giới hạn; kèm `min`, `max` |
 | `SERVICE_UNAVAILABLE` | Không nối được CSDL |
 
 **Client nối lại như thế nào** (cho CV-16):
@@ -335,7 +357,7 @@ Payload gốc **không bị copy** ra bộ đệm tạm. `connSendFrame3` ghép 
 | Một frame gửi dở | 10 s (`-f`) | Đóng (chống gửi nhỏ giọt, kiểu Slowloris) |
 | Yêu cầu chờ mỗi client | 8 | Tạm ngừng đọc (backpressure) |
 | Yêu cầu chờ toàn gateway | 4096 | `ERROR BUSY` |
-| Backend trả lời | 5 s | `ERROR TIMEOUT` |
+| Backend trả lời | 5 s; nhập danh sách sinh viên 60 s | `ERROR TIMEOUT` |
 | fd | < 1024 (`POLLER_MAX_FDS`) | Từ chối kết nối mới |
 
 Tùy chọn TCP cho mỗi kết nối (`tcpopt.c`): `TCP_NODELAY` để frame nhỏ đi ngay; keepalive dò sau 10 s im lặng, mỗi 5 s, 3 lần không đáp thì coi như chết (~25 s); `TCP_USER_TIMEOUT` 30 s, tức dữ liệu gửi đi 30 s không được ACK thì báo lỗi thay vì chờ ~15 phút như mặc định của Linux.

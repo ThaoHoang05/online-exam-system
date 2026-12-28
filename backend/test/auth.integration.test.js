@@ -198,7 +198,7 @@ test('dang nhap, dang xuat, doi mat khau', { skip }, async (t) => {
   await t.test('audit_logs va file log khong chua mat khau hay token', async () => {
     const { rows } = await db.query('SELECT action, result, count(*)::int n FROM audit_logs GROUP BY 1, 2');
     const seen = new Set(rows.map((r) => `${r.action}:${r.result}`));
-    for (const k of ['LOGIN:SUCCESS', 'LOGIN:FAILURE', 'LOGIN:DENIED', 'LOGOUT:SUCCESS', 'CHANGE_PASSWORD:SUCCESS', 'CHANGE_PASSWORD:FAILURE']) {
+    for (const k of ['auth.login:SUCCESS', 'auth.login:FAILURE', 'auth.login:DENIED', 'auth.logout:SUCCESS', 'auth.change_password:SUCCESS', 'auth.change_password:FAILURE']) {
       assert.ok(seen.has(k), k);
     }
     const audit = (await one(`SELECT string_agg(a::text, E'\\n') s FROM audit_logs a`)).s;

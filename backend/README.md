@@ -8,7 +8,7 @@ Chạy và kiểm thử: xem [gateway/README.md](../gateway/README.md) §1 và �
 |---|---|---|
 | `0x01`–`0x0F` | Lõi (HELLO, PING, ECHO, BYE, NOTICE) | đã có |
 | `0x10`–`0x1F` | Đăng nhập, phiên (`0x10`–`0x17` đã dùng) | Thảo |
-| `0x20`–`0x2F` | Tài khoản, cấu hình, log | Thảo |
+| `0x20`–`0x2F` | Tài khoản, cấu hình, log (đã dùng hết) | Thảo |
 | `0x30`–`0x3F` | Ngân hàng câu hỏi, danh mục | Nhi |
 | `0x40`–`0x4F` | Phòng thi | Ngân |
 | `0x50`–`0x5F` | IPC, client không được dùng | – |
@@ -79,7 +79,32 @@ Lệnh trả danh sách (`room.list`, `stats.view`...) không có hàm sẵn: t�
 | `ctx.scope` | phạm vi của người gọi, ví dụ `'own'`. Không viết `if (ctx.user.role ...)`; cần phân biệt thì xét `ctx.scope` |
 | `ctx.db`, `ctx.transaction(fn)` | truy vấn thường, và chạy `fn(tx)` trong một transaction |
 | `ctx.ip`, `ctx.action` | IP của client, tên quyền |
+| `ctx.revokeIn(tx, userId, lý_do)`, `ctx.announceRevoked(kq)` | đẩy một người ra khỏi máy đang dùng. Gọi `revokeIn` sau câu SQL cuối của transaction, `announceRevoked` sau khi COMMIT; mẫu ở [accounts.js](accounts.js) |
 | `payload` | JSON client gửi, có thể là `null` hoặc sai kiểu: handler tự kiểm |
 | `throw new RequestError('MA_LOI', { ... })` | trả `ERROR` cho client. Lỗi khác thì client nhận `SERVICE_UNAVAILABLE` |
 
-`FORBIDDEN` được tự động ghi vào `audit_logs`.
+## Ghi log hoạt động
+
+```js
+const { audit } = require('./audit');
+await audit(ctx, 'room.start', { entityType: 'room', entityId: room.id, details: { title: room.title } });
+```
+
+- Gọi **sau khi** transaction chính đã COMMIT. `audit` không bao giờ ném lỗi, nên ghi log hỏng không làm hỏng thao tác.
+- Người, IP và thời gian lấy từ `ctx`. `result` mặc định là `SUCCESS`; còn có `DENIED`, `FAILURE`.
+- Tên hành động phải có trong [audit-actions.js](audit-actions.js), nếu không kiểm thử tích hợp sẽ fail.
+- Khóa trong `details` có tên chứa `password`, `token`, `answer`, `key`, `hash` bị thay bằng `[redacted]`. Đây chỉ là lớp cuối: đừng đưa payload vào log.
+- `FORBIDDEN` được tự động ghi thành `access.denied`, tối đa 1 dòng mỗi 10 giây cho mỗi kết nối.
+
+Dọn log cũ (tối thiểu giữ 90 ngày), chạy ở thư mục gốc: `node --env-file=.env backend/scripts/log-prune.js --days 180`
+
+## Cấu hình hệ thống
+
+```js
+const { getSettings } = require('./settings');
+const { max_students_per_room } = getSettings();   // đọc từ bộ nhớ, luôn là giá trị mới nhất
+```
+
+Giới hạn min–max nằm trong [settings.js](settings.js), không đổi được từ DB.
+
+**Phòng thi (CV-22) phải chụp cấu hình vào `exam_rooms.config_snapshot` lúc tạo phòng, rồi chỉ đọc từ đó.** Gọi `getSettings()` khi phòng đang chạy thì admin đổi cấu hình sẽ ảnh hưởng tới phòng đang thi.

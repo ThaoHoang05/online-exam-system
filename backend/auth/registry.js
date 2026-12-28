@@ -8,6 +8,7 @@
 const { MSG, RANGE } = require('../frame');
 const { RequestError } = require('../errors');
 const { inTransaction } = require('../db');
+const { audit } = require('../audit');
 const { PERMISSIONS } = require('./permissions');
 
 const DENIED_LOG_EVERY_MS = 10 * 1000;
@@ -30,16 +31,17 @@ function register(type, { action, handler } = {}) {
 }
 
 /** Ghi audit khi bị từ chối, tối đa 1 dòng mỗi 10 giây cho mỗi kết nối. Không ghi payload. */
-async function auditDenied(auth, conn, user, action, { entityType = null, entityId = null } = {}) {
+async function auditDenied(ctx, conn, { entityType, entityId }) {
   const now = Date.now();
   if (now - (conn.deniedLoggedAt ?? -Infinity) < DENIED_LOG_EVERY_MS) {
     conn.deniedSkipped++;
     return;
   }
-  const details = conn.deniedSkipped ? { skippedBefore: conn.deniedSkipped } : {};
+  const details = { permission: ctx.action };
+  if (conn.deniedSkipped) details.skippedBefore = conn.deniedSkipped;
   conn.deniedLoggedAt = now;
   conn.deniedSkipped = 0;
-  await auth.audit(conn, action, 'DENIED', user.id, details, { type: entityType, id: entityId });
+  await audit(ctx, 'access.denied', { entityType, entityId, result: 'DENIED', details });
 }
 
 /** Kiểm tra quyền rồi chạy lệnh. reply(type, obj) được gọi đúng một lần, trừ khi hàm này ném lỗi. */
@@ -54,14 +56,18 @@ async function dispatch({ auth, pool }, conn, type, body, reply) {
   // Danh tính chỉ lấy từ phiên, không bao giờ từ payload
   const user = { id: conn.auth.userId, role: conn.auth.role };
   const { action, handler } = command;
+  const scope = PERMISSIONS[action][user.role];
+  const ctx = {
+    user, ip: conn.ip, action, scope, db: pool, transaction: (fn) => inTransaction(pool, fn),
+    // Đẩy một người ra khỏi máy đang dùng, xem accounts.js
+    revokeIn: auth.revokeIn, announceRevoked: (revoked) => auth.announce(revoked, conn, user.id),
+  };
   try {
-    const scope = PERMISSIONS[action][user.role];
     if (!scope) throw new RequestError('FORBIDDEN');
-    const ctx = { user, ip: conn.ip, action, scope, db: pool, transaction: (fn) => inTransaction(pool, fn) };
     reply(type + 1, await handler(ctx, body) ?? {});
   } catch (e) {
     if (!(e instanceof RequestError)) throw e;
-    if (e.code === 'FORBIDDEN') await auditDenied(auth, conn, user, action, e);
+    if (e.code === 'FORBIDDEN') await auditDenied(ctx, conn, e);
     reply(MSG.ERROR, { code: e.code, ...e.extra });
   }
 }

@@ -17,10 +17,10 @@ const bcrypt = require('bcrypt');
 const { MSG } = require('../frame');
 const { RequestError } = require('../errors');
 const { inTransaction: runTransaction } = require('../db');
+const { audit } = require('../audit');
 
 const BCRYPT_COST = 10;
 const BCRYPT_MAX_BYTES = 72;               // bcrypt bỏ qua phần sau byte 72
-const MAX_FAILS = 5;
 const FAIL_WINDOW_MS = 15 * 60 * 1000;
 const LOCK_MS = 15 * 60 * 1000;
 const SAVE_EVERY_MS = 60 * 1000;           // ghi hạn phiên xuống DB tối đa 1 lần mỗi phút cho mỗi phiên
@@ -30,11 +30,11 @@ function isStrongPassword(pw) {
     && Buffer.byteLength(pw) <= BCRYPT_MAX_BYTES;
 }
 
-/** Bộ đếm sau một lần sai mật khẩu. Các mốc thời gian là Date. */
-function afterFailure({ count, firstFailedAt }, now) {
+/** Bộ đếm sau một lần sai mật khẩu; sai đủ maxFails lần thì khóa. Các mốc thời gian là Date. */
+function afterFailure({ count, firstFailedAt }, now, maxFails) {
   const inWindow = firstFailedAt !== null && now - firstFailedAt < FAIL_WINDOW_MS;
   const next = inWindow ? count + 1 : 1;
-  if (next >= MAX_FAILS) {
+  if (next >= maxFails) {
     return { count: 0, firstFailedAt: null, lockedUntil: new Date(now.getTime() + LOCK_MS) };
   }
   return { count: next, firstFailedAt: inWindow ? firstFailedAt : now, lockedUntil: null };
@@ -55,10 +55,11 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest();
 const isText = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max && !v.includes('\0');
 
 /**
- * push(connId, type, obj): đẩy tin xuống một client; idleMs: thời hạn phiên khi không thao tác;
+ * push(connId, type, obj): đẩy tin xuống một client; getSettings: xem settings.js, đọc lại ở mỗi lần dùng;
  * log: hàm ghi log (không bao giờ nhận mật khẩu hay token).
  */
-function createAuth({ pool, push, log, idleMs }) {
+function createAuth({ pool, push, log, getSettings }) {
+  const idleMs = () => getSettings().session_idle_seconds * 1000;
   const sessions = new Map();   // userId -> session
 
   // So với hash giả khi không có user, để thời gian trả lời giống lúc sai mật khẩu
@@ -89,17 +90,9 @@ function createAuth({ pool, push, log, idleMs }) {
     conn.expired = false;
   }
 
-  /** Ghi log lỗi không được làm hỏng thao tác chính (FR-40) */
-  async function audit(conn, action, result, userId, details = {}, entity = { type: 'user', id: userId }) {
-    try {
-      await pool.query(
-        `INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, result, client_ip, details)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [userId, action, entity.type, entity.id, result, conn?.ip ?? null, details]);
-    } catch (e) {
-      log('audit log failed:', e.message);
-    }
-  }
+  /** Ghi log thao tác của userId trên chính tài khoản đó */
+  const auditSelf = (conn, action, userId, result = 'SUCCESS', details = {}) =>
+    audit({ db: pool, user: userId && { id: userId }, ip: conn?.ip }, action, { entityType: 'user', entityId: userId, result, details });
 
   /**
    * Thu hồi phiên đang mở của user, trong DB và trong bộ nhớ. Phải gọi khi đang giữ khóa dòng users.
@@ -118,13 +111,18 @@ function createAuth({ pool, push, log, idleMs }) {
     return { userId, reason, revoked: rowCount > 0, conn: s.conn };
   }
 
-  /** Báo cho máy bị đẩy ra và ghi audit. by: kết nối gây ra việc thu hồi, nó đã có câu trả lời riêng. */
-  async function announce({ userId, reason, revoked, conn }, by = null) {
+  /**
+   * Báo cho máy bị đẩy ra và ghi audit. by: kết nối gây ra việc thu hồi, nó đã có câu trả lời riêng.
+   * actorId: người ra lệnh nếu không phải chính chủ (admin).
+   */
+  async function announce({ userId, reason, revoked, conn }, by = null, actorId = userId) {
     if (conn && conn !== by) push(conn.connId, MSG.NOTICE, { kind: 'SESSION_REVOKED', reason });
-    if (revoked) await audit(by, 'SESSION_REVOKED', 'SUCCESS', userId, { reason });
+    if (revoked) {
+      await audit({ db: pool, user: { id: actorId }, ip: by?.ip }, 'session.revoked', { entityType: 'user', entityId: userId, details: { reason } });
+    }
   }
 
-  /** Dùng từ ngoài, ví dụ admin khóa tài khoản hoặc đổi vai trò (CV-19) */
+  /** Dùng khi chỉ cần thu hồi. Cần sửa users trong cùng transaction thì gọi revokeIn + announce, xem accounts.js. */
   async function revokeSessions(userId, reason, exceptSessionId) {
     await announce(await inTransaction(async (db) => {
       await lockUser(db, userId);
@@ -137,7 +135,7 @@ function createAuth({ pool, push, log, idleMs }) {
   /** Người dùng vừa thao tác: đặt lại hạn, thỉnh thoảng mới ghi DB (không chờ ghi xong). */
   function touch(s) {
     const now = Date.now();
-    s.expiresAt = now + idleMs;
+    s.expiresAt = now + idleMs();
     if (now - s.savedAt < SAVE_EVERY_MS) return;
     s.savedAt = now;
     pool.query('UPDATE user_sessions SET last_seen_at = $2, expires_at = $3 WHERE id = $1 AND revoked_at IS NULL',
@@ -158,8 +156,8 @@ function createAuth({ pool, push, log, idleMs }) {
     const { rows: [exam] } = await db.query(
       `SELECT COALESCE(bool_or(status = 'IN_PROGRESS'), false) AS active, max(submitted_at) AS submitted
        FROM attempts WHERE user_id = $1 AND kind = 'EXAM'`, [s.userId]);
-    if (s.inExam || exam.active) s.expiresAt = Date.now() + idleMs;
-    else if (exam.submitted) s.expiresAt = Math.max(s.expiresAt, exam.submitted.getTime() + idleMs);
+    if (s.inExam || exam.active) s.expiresAt = Date.now() + idleMs();
+    else if (exam.submitted) s.expiresAt = Math.max(s.expiresAt, exam.submitted.getTime() + idleMs());
     return s.expiresAt <= Date.now();
   }
 
@@ -234,12 +232,12 @@ function createAuth({ pool, push, log, idleMs }) {
           return revokeIn(db, previous.userId, 'NEW_LOGIN', { only: previous.id });
         }), conn);
       }
-      await audit(conn, 'LOGIN', 'SUCCESS', userId);
+      await auditSelf(conn, 'auth.login', userId);
       return { token: done.token, ...done.reply };
     } catch (e) {
       if (e instanceof RequestError) {
         const wrong = e.code === 'INVALID_CREDENTIALS';
-        await audit(conn, 'LOGIN', wrong ? 'FAILURE' : 'DENIED', userId, { code: e.code });
+        await auditSelf(conn, 'auth.login', userId, wrong ? 'FAILURE' : 'DENIED', { code: e.code });
       }
       throw e;
     }
@@ -248,10 +246,12 @@ function createAuth({ pool, push, log, idleMs }) {
   /** Trả { token, reply, replaced }, hoặc null nếu sai mật khẩu (không throw: bộ đếm phải được COMMIT). */
   async function finishLogin(db, conn, seen, ok, rehash) {
     const user = await lockUser(db, seen.id);
+    if (!user) return null;    // admin vừa xóa tài khoản
     assertNotLocked(user);     // có thể vừa bị khóa bởi các lần thử song song
 
     if (!ok) {
-      const f = afterFailure({ count: user.failed_login_count, firstFailedAt: user.first_failed_at }, user.now);
+      const f = afterFailure({ count: user.failed_login_count, firstFailedAt: user.first_failed_at }, user.now,
+        getSettings().max_failed_logins);
       await db.query('UPDATE users SET failed_login_count = $2, first_failed_at = $3, locked_until = $4 WHERE id = $1',
         [user.id, f.count, f.firstFailedAt, f.lockedUntil]);
       return null;
@@ -272,7 +272,7 @@ function createAuth({ pool, push, log, idleMs }) {
     const { rows: [row] } = await db.query(
       `INSERT INTO user_sessions (user_id, token_hash, created_at, last_seen_at, expires_at, client_ip)
        VALUES ($1, $2, $3, $3, $4, $5) RETURNING *`,
-      [user.id, sha256(token), new Date(now), new Date(now + idleMs), conn.ip]);
+      [user.id, sha256(token), new Date(now), new Date(now + idleMs()), conn.ip]);
     const session = remember(row, user);
     bind(conn, session);
     return { token: token.toString('hex'), reply: describe(session, user), replaced };
@@ -304,6 +304,7 @@ function createAuth({ pool, push, log, idleMs }) {
       const user = await lockUser(db, found.user_id);
       // Đọc lại sau khi có khóa: máy khác có thể vừa đăng nhập
       const { rows: [row] } = await db.query('SELECT * FROM user_sessions WHERE id = $1', [found.id]);
+      if (!row) throw new RequestError('SESSION_EXPIRED');   // admin vừa xóa tài khoản
       if (row.revoked_at) {
         if (row.revoke_reason === 'EXPIRED') throw new RequestError('SESSION_EXPIRED');
         throw new RequestError('SESSION_REVOKED', { reason: row.revoke_reason });
@@ -331,7 +332,7 @@ function createAuth({ pool, push, log, idleMs }) {
       return revokeIn(db, s.userId, 'LOGOUT', { only: s.id });
     });
     await announce(result, conn);
-    await audit(conn, 'LOGOUT', 'SUCCESS', s.userId);
+    await auditSelf(conn, 'auth.logout', s.userId);
     return {};
   }
 
@@ -340,27 +341,29 @@ function createAuth({ pool, push, log, idleMs }) {
     const { userId } = conn.auth;
     try {
       const { rows: [seen] } = await pool.query('SELECT password_hash FROM users WHERE id = $1', [userId]);
+      if (!seen) throw new RequestError('UNAUTHENTICATED');   // admin vừa xóa tài khoản
       if (!await bcrypt.compare(body.currentPassword, seen.password_hash)) throw new RequestError('WRONG_CURRENT_PASSWORD');
       if (!isStrongPassword(body.newPassword)) throw new RequestError('WEAK_PASSWORD');
       if (body.newPassword === body.currentPassword) throw new RequestError('SAME_PASSWORD');
       const hash = await bcrypt.hash(body.newPassword, BCRYPT_COST);
 
       const result = await inTransaction(async (db) => {
-        await lockUser(db, userId);
+        const user = await lockUser(db, userId);
         if (!conn.auth) throw new RequestError('UNAUTHENTICATED');   // phiên bị thu hồi trong lúc băm
         const exam = await db.query(
           `SELECT 1 FROM attempts WHERE user_id = $1 AND kind = 'EXAM' AND status = 'IN_PROGRESS' LIMIT 1`, [userId]);
-        if (exam.rowCount > 0) throw new RequestError('IN_EXAM');
+        // Admin đặt lại mật khẩu giữa giờ thi: phải cho đổi, nếu không thí sinh kẹt luôn ngoài bài thi
+        if (exam.rowCount > 0 && !user.must_change_password) throw new RequestError('IN_EXAM');
         await db.query(
           `UPDATE users SET password_hash = $2, must_change_password = false,
                   password_changed_at = clock_timestamp(), updated_at = clock_timestamp() WHERE id = $1`, [userId, hash]);
         return revokeIn(db, userId, 'PASSWORD_CHANGED');
       });
       await announce(result, conn);
-      await audit(conn, 'CHANGE_PASSWORD', 'SUCCESS', userId);
+      await auditSelf(conn, 'auth.change_password', userId);
       return {};
     } catch (e) {
-      if (e instanceof RequestError) await audit(conn, 'CHANGE_PASSWORD', 'FAILURE', userId, { code: e.code });
+      if (e instanceof RequestError) await auditSelf(conn, 'auth.change_password', userId, 'FAILURE', { code: e.code });
       throw e;
     }
   }
@@ -383,7 +386,7 @@ function createAuth({ pool, push, log, idleMs }) {
     }
   }
 
-  return { open, close, check, handle, audit, handles: (type) => type in HANDLERS, revokeSessions, setInExam, sweep };
+  return { open, close, check, handle, revokeIn, announce, handles: (type) => type in HANDLERS, revokeSessions, setInExam, sweep };
 }
 
-module.exports = { createAuth, gateError, isStrongPassword, afterFailure };
+module.exports = { createAuth, gateError, isStrongPassword, afterFailure, BCRYPT_COST };

@@ -16,6 +16,7 @@
 #define MAX_CLIENT            300    /* 5 phòng x 50 thí sinh + giảng viên, admin, dư cho kết nối lại */
 #define MAX_INFLIGHT_PER_CONN 8      /* mỗi client tối đa 8 yêu cầu chưa có trả lời (backpressure) */
 #define BACKEND_TIMEOUT_MS    5000   /* backend không trả lời trong 5 s -> ERROR TIMEOUT */
+#define IMPORT_TIMEOUT_MS     60000  /* riêng MSG_ACCOUNT_IMPORT: băm tới 1000 mật khẩu; bỏ trả lời là mất luôn mật khẩu */
 #define IPC_RETRY_MS          1000   /* backend sập -> thử nối lại mỗi giây */
 
 struct Gateway {
