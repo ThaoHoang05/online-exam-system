@@ -25,7 +25,7 @@ Gateway và backend chỉ chạy trên **Linux hoặc WSL**. Cần có:
 
 - `gcc`, `make`
 - Node.js ≥ 20.12 kèm `npm` (trong WSL phải là bản cài cho Linux)
-- PostgreSQL ≥ 13, hoặc Docker
+- PostgreSQL ≥ 13 / Docker **hoặc** một project Supabase
 - Python 3, nếu muốn chạy kiểm thử
 
 Mọi lệnh bắt đầu từ thư mục gốc của repo.
@@ -33,22 +33,31 @@ Mọi lệnh bắt đầu từ thư mục gốc của repo.
 **1. Cài đặt** (một lần)
 
 ```bash
-cp backend/.env.example .env          # mở .env, đổi các mật khẩu, chỉ dùng chữ và số
+cp backend/.env.example .env          # mở .env, đặt connection string và mật khẩu
 (cd backend && npm ci)
 (cd gateway && make)
 ```
 
-`POSTGRES_PASSWORD` phải giống mật khẩu trong `DATABASE_URL`.
+Nếu dùng PostgreSQL local/Docker, `POSTGRES_PASSWORD` phải giống mật khẩu trong `DATABASE_URL`. Nếu dùng Supabase, thay `DATABASE_URL` bằng URI **Session pooler** ở Supabase Dashboard → **Connect**; xem [hướng dẫn cơ sở dữ liệu](database/README.md#dùng-supabase).
 
 **2. Tạo cơ sở dữ liệu** (một lần)
 
+Với PostgreSQL local/Docker:
+
 ```bash
 docker compose up -d --wait
+```
+
+Với Supabase, tạo project và lấy URI kết nối như hướng dẫn bên dưới; không cần chạy Docker hay `database/create.sql`.
+
+Sau đó, dùng chung các lệnh tạo bảng và tài khoản:
+
+```bash
 node --env-file=.env backend/scripts/migrate.js     # tạo bảng
 node --env-file=.env backend/scripts/seed.js        # tạo admin và 5 thí sinh mẫu
 ```
 
-Không dùng Docker thì thay dòng đầu bằng cách cài PostgreSQL trên máy, xem [database/README.md](database/README.md). Máy đang có CSDL bản cũ (21 bảng) cũng xem ở đó trước khi chạy `migrate.js`.
+Migration không tự chạy file xóa schema cũ. Nếu project đã có dữ liệu, hãy kiểm tra schema trước khi chạy; xem [database/README.md](database/README.md) nếu gặp schema cũ.
 
 **3. Chạy**, mỗi lệnh một terminal
 
