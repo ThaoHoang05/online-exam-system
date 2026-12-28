@@ -1,0 +1,13 @@
+{
+  "name": "exam-backend",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "start": "node --env-file=../.env backend.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "pg": "^8.23.1"
+  }
+}

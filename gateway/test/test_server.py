@@ -155,8 +155,8 @@ def main():
         r = read_frames(s, 1)
         s.sendall(frame(PING, 31))
         r2 = read_frames(s, 1)
-        check(r and r[0][0] == ERROR and b"UNKNOWN_TYPE" in r[0][2] and r2 and r2[0][0] == PONG,
-              "loai la -> backend tra ERROR UNKNOWN_TYPE, ket noi van song", (r, r2))
+        check(r and r[0][0] == ERROR and b"UNAUTHENTICATED" in r[0][2] and r2 and r2[0][0] == PONG,
+              "loai la khi chua dang nhap -> backend tra ERROR UNAUTHENTICATED, ket noi van song", (r, r2))
 
         big = b'{"x":"' + b"a" * (512 * 1024) + b'"}'
         s.sendall(frame(ECHO, 40, big))
@@ -280,7 +280,7 @@ def main():
         a.sendall(frame(0x5F, 71, b"{}") + frame(0x4F, 72, b"{}"))
         r = read_frames(a, 2)
         got = {f[1]: f[2] for f in r} if r else {}
-        check(b"FORBIDDEN_TYPE" in got.get(71, b"") and b"UNKNOWN_TYPE" in got.get(72, b""),
+        check(b"FORBIDDEN_TYPE" in got.get(71, b"") and b"UNAUTHENTICATED" in got.get(72, b""),
               "dai IPC 0x5F bi chan, 0x4F van chuyen sang backend", r)
 
         t0 = time.time()

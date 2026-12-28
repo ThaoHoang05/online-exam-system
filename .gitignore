@@ -2,3 +2,4 @@ CLAUDE.md
 /.env
 /backend/.env
 docs/*
+node_modules/
