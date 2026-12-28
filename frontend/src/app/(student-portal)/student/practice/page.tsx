@@ -1,9 +1,7 @@
-import { PageLoading } from "@/components/ui/PageLoading";
-import { Suspense } from "react";
-import { Practice } from "@/features/student/Portal";
+import { PracticeGrid } from "@/features/student-chii/PracticeGrid";
 
 export const metadata = { title: "Luyện tập" };
 
 export default function Page() {
-  return <Suspense fallback={<PageLoading />}><Practice /></Suspense>;
+  return <PracticeGrid />;
 }

@@ -1,9 +1,14 @@
-import { PageLoading } from "@/components/ui/PageLoading";
 import { Suspense } from "react";
-import { Lobby } from "@/features/student/Portal";
+import { PageLoading } from "@/components/ui/PageLoading";
+import { RoomDetailView } from "@/features/student-chii/RoomDetailView";
 
-export const metadata = { title: "Phòng chờ" };
+export const metadata = { title: "Chi tiết phòng thi" };
 
-export default function Page() {
-  return <Suspense fallback={<PageLoading />}><Lobby /></Suspense>;
+export default async function Page({ params }: { params: Promise<{ roomId: string }> }) {
+  const { roomId } = await params;
+  return (
+    <Suspense fallback={<PageLoading />}>
+      <RoomDetailView roomId={roomId} />
+    </Suspense>
+  );
 }

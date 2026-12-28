@@ -1,9 +1,14 @@
-import { PageLoading } from "@/components/ui/PageLoading";
 import { Suspense } from "react";
-import { AttemptView } from "@/features/student/AttemptView";
+import { PageLoading } from "@/components/ui/PageLoading";
+import { ChiiResultView } from "@/features/student-chii/ChiiResultView";
 
-export const metadata = { title: "Kết quả thi" };
+export const metadata = { title: "Kết quả bài thi" };
 
-export default function Page() {
-  return <Suspense fallback={<PageLoading />}><AttemptView mode="exam" result /></Suspense>;
+export default async function Page({ params }: { params: Promise<{ attemptId: string }> }) {
+  const { attemptId } = await params;
+  return (
+    <Suspense fallback={<PageLoading />}>
+      <ChiiResultView mode="exam" targetId={attemptId} />
+    </Suspense>
+  );
 }

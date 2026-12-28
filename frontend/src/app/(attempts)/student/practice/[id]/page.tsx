@@ -1,9 +1,14 @@
-import { PageLoading } from "@/components/ui/PageLoading";
 import { Suspense } from "react";
-import { AttemptView } from "@/features/student/AttemptView";
+import { ChiiExamWorkspace } from "@/features/student-chii/ChiiExamWorkspace";
+import { PageLoading } from "@/components/ui/PageLoading";
 
 export const metadata = { title: "Làm bài luyện tập" };
 
-export default function Page() {
-  return <Suspense fallback={<PageLoading />}><AttemptView mode="practice" /></Suspense>;
+export default async function Page({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  return (
+    <Suspense fallback={<PageLoading />}>
+      <ChiiExamWorkspace mode="practice" targetId={id} />
+    </Suspense>
+  );
 }
