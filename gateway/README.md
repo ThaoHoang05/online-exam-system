@@ -145,13 +145,15 @@ Mọi thông điệp, cả client ↔ gateway lẫn gateway ↔ backend, đều 
 | `0x06` | ECHO_OK | B → C | đúng payload đã gửi |
 | `0x07` | BYE | C → G | `{}` |
 | `0x08` | BYE_OK | G → C | `{}`, gửi xong thì gateway đóng |
-| `0x09` | NOTICE | B → C | thông báo đẩy xuống, `corrId = 0` |
+| `0x09` | NOTICE | B → C | thông báo đẩy xuống, `corrId = 0`. `{"kind":"SESSION_REVOKED","reason":"NEW_LOGIN"}`; `reason` còn có thể là `PASSWORD_CHANGED`, `ACCOUNT_LOCKED`, `ROLE_CHANGED`, `EXPIRED` |
 | `0x10` | AUTH_LOGIN | C → B | `{"login":"...","password":"..."}`, `login` là tên đăng nhập hoặc email |
 | `0x11` | AUTH_LOGIN_OK | B → C | `{"token","user":{"id","loginName","displayName","role"},"mustChangePassword","expiresAt"}` |
 | `0x12` | AUTH_LOGOUT | C → B | `{}` |
 | `0x13` | AUTH_LOGOUT_OK | B → C | `{}` |
 | `0x14` | AUTH_CHANGE_PW | C → B | `{"currentPassword","newPassword"}` |
 | `0x15` | AUTH_CHANGE_PW_OK | B → C | `{}`, mọi phiên đã bị thu hồi, phải đăng nhập lại |
+| `0x16` | AUTH_RESUME | C → B | `{"token":"..."}`, vào lại phiên cũ sau khi nối lại |
+| `0x17` | AUTH_RESUME_OK | B → C | như AUTH_LOGIN_OK nhưng không có `token` |
 | `0x7F` | ERROR | G/B → C | `{"code":"..."}` |
 | `0x50` | IPC_SEND | B → G | `connId` (8 byte) + `type` (1 byte) + body: đẩy frame tới một client |
 | `0x51` | IPC_CONN_OPEN | G → B | `{"connId":N,"ip":"..."}` |
@@ -183,13 +185,23 @@ Backend có thể trả thêm:
 | `code` | Khi nào |
 |---|---|
 | `BAD_REQUEST`, `UNKNOWN_TYPE` | Payload không phải JSON hoặc thiếu trường; loại chưa có xử lý |
-| `UNAUTHENTICATED` | Chưa đăng nhập mà gửi loại khác `HELLO`, `PING`, `BYE`, `AUTH_LOGIN` |
+| `UNAUTHENTICATED` | Chưa đăng nhập mà gửi loại khác `HELLO`, `PING`, `BYE`, `AUTH_LOGIN`, `AUTH_RESUME` |
+| `SESSION_EXPIRED` | Phiên quá `SESSION_IDLE_SECONDS` (mặc định 1800) không thao tác, hoặc token lạ |
+| `SESSION_REVOKED` | `AUTH_RESUME` với phiên đã bị thu hồi; kèm `reason` |
 | `PASSWORD_CHANGE_REQUIRED` | Còn mật khẩu ban đầu: chỉ được `AUTH_CHANGE_PW`, `AUTH_LOGOUT` |
 | `INVALID_CREDENTIALS` | Sai tên hoặc sai mật khẩu (không phân biệt) |
 | `TEMP_LOCKED` | Sai 5 lần trong 15 phút; kèm `retryAfterSeconds` |
 | `ACCOUNT_LOCKED` | Đúng mật khẩu nhưng tài khoản bị admin khóa |
 | `WRONG_CURRENT_PASSWORD`, `WEAK_PASSWORD`, `SAME_PASSWORD`, `IN_EXAM` | Đổi mật khẩu bị từ chối |
 | `SERVICE_UNAVAILABLE` | Không nối được CSDL |
+
+**Client nối lại như thế nào** (cho CV-16):
+
+- Giữ `token` trong bộ nhớ của Electron main. TCP nối lại xong thì gửi `HELLO` rồi `AUTH_RESUME`.
+- Backend khởi động lại thì TCP tới gateway **vẫn mở**, nhưng backend không còn biết kết nối này là ai. Dấu hiệu: đang có token mà nhận `UNAUTHENTICATED`. Khi đó gửi `AUTH_RESUME` trên chính kết nối đó rồi gửi lại lệnh.
+- Nhận `SESSION_EXPIRED`, `SESSION_REVOKED` hoặc `NOTICE SESSION_REVOKED`: xóa token, dừng tự nối lại, về màn đăng nhập.
+- `SERVICE_UNAVAILABLE` hoặc `TIMEOUT` khi `AUTH_RESUME`: giữ token, chờ rồi thử lại.
+- `PING` và `AUTH_RESUME` không gia hạn phiên; mọi lệnh khác thì có.
 
 ## 5. Gateway làm như thế nào
 

@@ -1,120 +1,13 @@
 'use strict';
-/*
- * Đăng nhập qua đường thật: TCP -> gateway C -> backend -> PostgreSQL.
- * Cần DATABASE_URL (người dùng có quyền CREATE DATABASE) và gateway đã build (cd gateway && make).
- * Tự tạo một CSDL tạm rồi xóa, không đụng dữ liệu trong CSDL của DATABASE_URL.
- */
+// Kiểm thử CV-13 qua gateway thật; cách dựng môi trường ở harness.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const crypto = require('node:crypto');
-const fs = require('node:fs');
-const net = require('node:net');
-const os = require('node:os');
-const path = require('node:path');
-const { spawn } = require('node:child_process');
-const { setTimeout: sleep } = require('node:timers/promises');
 const bcrypt = require('bcrypt');
-const { Pool } = require('pg');
-const { MSG, encodeFrame, FrameDecoder } = require('../frame');
-
-const ROOT = path.join(__dirname, '..', '..');
-const GATEWAY = path.join(ROOT, 'gateway', 'server');
-const skip = !process.env.DATABASE_URL ? 'chua dat DATABASE_URL'
-  : !fs.existsSync(GATEWAY) ? 'chua build gateway/server' : false;
-
-const PW = 'matkhau123';
-const sha256 = (hex) => crypto.createHash('sha256').update(Buffer.from(hex, 'hex')).digest();
-
-class Client {
-  static async open(port) {
-    const c = new Client();
-    c.waiting = new Map();
-    c.nextCorr = 1;
-    const decoder = new FrameDecoder();
-    c.sock = net.connect(port, '127.0.0.1');
-    c.sock.on('data', (d) => {
-      for (const f of decoder.push(d)) {
-        c.waiting.get(f.corrId)?.({ type: f.type, body: JSON.parse(f.payload.toString()) });
-        c.waiting.delete(f.corrId);
-      }
-    });
-    await new Promise((ok, fail) => c.sock.once('connect', ok).once('error', fail));
-    return c;
-  }
-  request(type, body = {}) {
-    const corrId = this.nextCorr++;
-    return new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error(`no reply to 0x${type.toString(16)}`)), 15000);
-      this.waiting.set(corrId, (r) => { clearTimeout(t); resolve(r); });
-      this.sock.write(encodeFrame(type, corrId, typeof body === 'string' ? body : JSON.stringify(body)));
-    });
-  }
-  login(login, password = PW) { return this.request(MSG.AUTH_LOGIN, { login, password }); }
-  close() { this.sock.destroy(); }
-}
-
-const freePort = () => new Promise((resolve) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
-});
+const { MSG } = require('../frame');
+const { setup, skip, expectError, sha256, sleep, PW } = require('./harness');
 
 test('dang nhap, dang xuat, doi mat khau', { skip }, async (t) => {
-  const dbName = `exam_test_${process.pid}`;
-  const url = new URL(process.env.DATABASE_URL);
-  url.pathname = `/${dbName}`;
-  const admin = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
-  const db = new Pool({ connectionString: url.href });
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'exam-auth-'));
-  const sock = path.join(dir, 'b.sock');
-  const logFile = path.join(dir, 'out.log');
-  const logFd = fs.openSync(logFile, 'a');
-  const children = [];
-  const opened = [];
-  const secrets = [PW];
-  let port;
-
-  const run = (cmd, args) => children.push(spawn(cmd, args, {
-    stdio: ['ignore', logFd, logFd], env: { ...process.env, DATABASE_URL: url.href, EXAM_TEST: '' },
-  }));
-  const connect = async () => { const c = await Client.open(port); opened.push(c); return c; };
-  const expectError = (r, code) => { assert.equal(r.type, MSG.ERROR); assert.equal(r.body.code, code); };
-  const expectLogin = (r) => { assert.equal(r.type, MSG.AUTH_LOGIN_OK, JSON.stringify(r.body)); secrets.push(r.body.token); };
-  const hash = await bcrypt.hash(PW, 10);
-  const addUser = async (name, cols = {}) => {
-    const row = { login_name: name, display_name: name, role: 'STUDENT', password_hash: hash, ...cols };
-    const keys = Object.keys(row);
-    const { rows } = await db.query(
-      `INSERT INTO users (${keys}) VALUES (${keys.map((_, k) => `$${k + 1}`)}) RETURNING id`, Object.values(row));
-    return rows[0].id;
-  };
-  const one = async (sql, args) => (await db.query(sql, args)).rows[0];
-
-  t.after(async () => {
-    for (const c of opened) c.close();
-    for (const p of children) p.kill('SIGTERM');
-    await Promise.all(children.map((p) => p.exitCode ?? new Promise((r) => p.once('exit', r))));
-    fs.closeSync(logFd);
-    fs.rmSync(dir, { recursive: true });
-    await db.end();
-    await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
-    await admin.end();
-  });
-
-  await admin.query(`CREATE DATABASE ${dbName}`);
-  const migrations = path.join(ROOT, 'database', 'migrations');
-  for (const f of fs.readdirSync(migrations).sort()) {
-    if (f === '006_seed_admin.sql') continue;   // dùng lệnh riêng của psql
-    await db.query(fs.readFileSync(path.join(migrations, f), 'utf8'));
-  }
-  port = await freePort();
-  run(process.execPath, [path.join(ROOT, 'backend', 'backend.js'), '--socket', sock]);
-  for (let k = 0; k < 100 && !fs.existsSync(sock); k++) await sleep(50);
-  run(GATEWAY, ['-i', '0', '-b', sock, String(port)]);
-  for (let k = 0; ; k++) {   // chờ gateway nghe và nối được backend
-    const hello = await Client.open(port).then(async (c) => { const r = await c.request(MSG.HELLO); c.close(); return r; }, () => null);
-    if (hello?.body.backend) break;
-    assert.ok(k < 60, 'gateway/backend khong khoi dong');
-    await sleep(50);
-  }
+  const { db, one, connect, opened, secrets, addUser, startExam, expectLogin, readLogs } = await setup(t);
 
   await t.test('dung ten hoac email (khong phan biet hoa thuong); DB chi luu sha256(token)', async () => {
     const id = await addUser('an', { email: 'an@x.vn', role: 'TEACHER' });
@@ -231,9 +124,7 @@ test('dang nhap, dang xuat, doi mat khau', { skip }, async (t) => {
 
   await t.test('dang thi thi khong doi duoc mat khau', async () => {
     const id = await addUser('thi');
-    const room = await one(`INSERT INTO exam_rooms (room_code, title, owner_id, duration_seconds) VALUES ('R1', 'R1', $1, 60) RETURNING id`, [id]);
-    await db.query('INSERT INTO room_participants (room_id, user_id) VALUES ($1, $2)', [room.id, id]);
-    await db.query(`INSERT INTO attempts (kind, room_id, user_id, status) VALUES ('EXAM', $1, $2, 'IN_PROGRESS')`, [room.id, id]);
+    await startExam(id);
     const c = await connect();
     expectLogin(await c.login('thi'));
     expectError(await c.request(MSG.AUTH_CHANGE_PW, { currentPassword: PW, newPassword: 'khacnhau1' }), 'IN_EXAM');
@@ -311,7 +202,7 @@ test('dang nhap, dang xuat, doi mat khau', { skip }, async (t) => {
       assert.ok(seen.has(k), k);
     }
     const audit = (await one(`SELECT string_agg(a::text, E'\\n') s FROM audit_logs a`)).s;
-    const logs = fs.readFileSync(logFile, 'utf8');
+    const logs = readLogs();
     assert.match(logs, /0x10/);   // log gateway có thật
     for (const s of secrets) assert.ok(!audit.includes(s) && !logs.includes(s), 'lo mat khau hoac token');
   });
