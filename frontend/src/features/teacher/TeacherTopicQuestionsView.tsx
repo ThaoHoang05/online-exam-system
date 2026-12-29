@@ -4,10 +4,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { ChiiBear } from "@/components/mascot/ChiikawaMascots";
-import { ChiiDropdown, type DropdownOption } from "@/features/student-chii/ChiiDropdown";
-import { LEVEL_LABELS, type DifficultyLevel, type QuestionBlock } from "@/features/student-chii/data";
-import cardStyles from "@/features/student-chii/chii-cards.module.css";
-import examStyles from "@/features/student-chii/chii-exam.module.css";
+import { ChiiDropdown, type DropdownOption } from "@/features/student/ChiiDropdown";
+import { LEVEL_LABELS, type DifficultyLevel, type QuestionBlock } from "@/features/student/data";
+import cardStyles from "@/features/student/cards.module.css";
+import examStyles from "@/features/student/exam.module.css";
 import {
   createQuestion,
   deleteQuestion,

@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { ChiiExamWorkspace } from "@/features/student-chii/ChiiExamWorkspace";
+import { ChiiExamWorkspace } from "@/features/student/ChiiExamWorkspace";
 import { PageLoading } from "@/components/ui/PageLoading";
 
 export const metadata = { title: "Làm bài luyện tập" };

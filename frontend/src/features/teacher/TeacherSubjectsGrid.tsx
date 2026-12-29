@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/ChiikawaMascots";
-import { ACCENT_STYLES } from "@/features/student-chii/data";
-import cardStyles from "@/features/student-chii/chii-cards.module.css";
+import { ACCENT_STYLES } from "@/features/student/data";
+import cardStyles from "@/features/student/cards.module.css";
 import { listCatalog, type CatalogSubject } from "@/lib/questionBankApi";
 import { type QuestionBankKind } from "./teacherData";
 

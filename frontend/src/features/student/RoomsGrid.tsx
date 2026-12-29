@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/ChiikawaMascots";
 import { ChiiDropdown, type DropdownOption } from "./ChiiDropdown";
 import { ACCENT_STYLES, ROOM_STATUS_META, STUDENT_ROOMS, type RoomStatus } from "./data";
-import styles from "./chii-cards.module.css";
+import styles from "./cards.module.css";
 
 const PAGE_SIZE = 10;
 

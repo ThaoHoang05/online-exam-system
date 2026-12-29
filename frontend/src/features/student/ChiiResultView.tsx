@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ChiiBear, SparkleIcon } from "@/components/mascot/ChiikawaMascots";
 import { PRACTICE_SUBJECTS, SAMPLE_EXAM_QUESTIONS } from "./data";
-import styles from "./chii-exam.module.css";
+import styles from "./exam.module.css";
 
 type StoredResult = {
   mode: "exam" | "practice";

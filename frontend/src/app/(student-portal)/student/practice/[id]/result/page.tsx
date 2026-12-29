@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { PageLoading } from "@/components/ui/PageLoading";
-import { ChiiResultView } from "@/features/student-chii/ChiiResultView";
+import { ChiiResultView } from "@/features/student/ChiiResultView";
 
 export const metadata = { title: "Kết quả luyện tập" };
 

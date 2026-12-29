@@ -2,12 +2,12 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { ChiiBear, UsaBunny } from "@/components/mascot/ChiikawaMascots";
-import { ChiiDropdown, type DropdownOption } from "@/features/student-chii/ChiiDropdown";
-import { LEVEL_LABELS, type DifficultyLevel } from "@/features/student-chii/data";
-import cardStyles from "@/features/student-chii/chii-cards.module.css";
-import examStyles from "@/features/student-chii/chii-exam.module.css";
-import tStyles from "@/features/teacher-chii/teacher.module.css";
-import { type QuestionBankKind } from "@/features/teacher-chii/teacherData";
+import { ChiiDropdown, type DropdownOption } from "@/features/student/ChiiDropdown";
+import { LEVEL_LABELS, type DifficultyLevel } from "@/features/student/data";
+import cardStyles from "@/features/student/cards.module.css";
+import examStyles from "@/features/student/exam.module.css";
+import tStyles from "@/features/teacher/teacher.module.css";
+import { type QuestionBankKind } from "@/features/teacher/teacherData";
 import {
   deleteQuestion,
   listCatalog,

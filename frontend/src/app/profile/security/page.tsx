@@ -1,4 +1,4 @@
-import { ChiiProfile } from "@/features/student-chii/ChiiProfile";
+import { ChiiProfile } from "@/features/student/ChiiProfile";
 
 export const metadata = { title: "Tài khoản" };
 

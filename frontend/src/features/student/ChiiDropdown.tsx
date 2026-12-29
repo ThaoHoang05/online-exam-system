@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import styles from "./chii-cards.module.css";
+import styles from "./cards.module.css";
 
 export type DropdownOption<T extends string> = {
   value: T;
@@ -53,10 +53,10 @@ export function ChiiDropdown<T extends string>({
         onClick={() => setOpen((v) => !v)}
       >
         <span className={styles.ddLabelGroup}>
-          {selected.dotColor && (
+          {selected?.dotColor && (
             <span className={styles.ddDot} style={{ background: selected.dotColor }} />
           )}
-          <span>{selected.label}</span>
+          <span>{selected?.label ?? "—"}</span>
         </span>
         <svg
           width="15"

@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/ChiikawaMascots";
-import { ChiiDropdown, type DropdownOption } from "@/features/student-chii/ChiiDropdown";
-import { ACCENT_STYLES } from "@/features/student-chii/data";
-import cardStyles from "@/features/student-chii/chii-cards.module.css";
+import { ChiiDropdown, type DropdownOption } from "@/features/student/ChiiDropdown";
+import { ACCENT_STYLES } from "@/features/student/data";
+import cardStyles from "@/features/student/cards.module.css";
 import {
   INITIAL_TEACHER_ROOMS,
   loadTeacherRooms,

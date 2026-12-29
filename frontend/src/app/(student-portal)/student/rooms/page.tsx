@@ -1,4 +1,4 @@
-import { RoomsGrid } from "@/features/student-chii/RoomsGrid";
+import { RoomsGrid } from "@/features/student/RoomsGrid";
 
 export const metadata = { title: "Phòng thi" };
 

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { PageLoading } from "@/components/ui/PageLoading";
-import { TeacherTopicQuestionsView } from "@/features/teacher-chii/TeacherTopicQuestionsView";
+import { TeacherTopicQuestionsView } from "@/features/teacher/TeacherTopicQuestionsView";
 
 export const metadata = { title: "Quản lý câu hỏi · Giảng viên" };
 

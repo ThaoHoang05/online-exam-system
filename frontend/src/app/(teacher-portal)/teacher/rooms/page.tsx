@@ -1,4 +1,4 @@
-import { TeacherRoomsGrid } from "@/features/teacher-chii/TeacherRoomsGrid";
+import { TeacherRoomsGrid } from "@/features/teacher/TeacherRoomsGrid";
 
 export const metadata = { title: "Phòng thi · Giảng viên" };
 

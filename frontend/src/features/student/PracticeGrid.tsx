@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/ChiikawaMascots";
 import { ACCENT_STYLES, PRACTICE_SUBJECTS, type PracticeSubject } from "./data";
-import styles from "./chii-cards.module.css";
+import styles from "./cards.module.css";
 
 function SubjectMascot({ accent }: { accent: string }) {
   if (accent === "blue" || accent === "mint") return <HachiCat size={66} />;

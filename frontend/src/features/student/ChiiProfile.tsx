@@ -1,64 +1,65 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/ChiikawaMascots";
-import { CURRENT_ADMIN } from "@/features/admin-chii/adminData";
-import { CURRENT_TEACHER } from "@/features/teacher-chii/teacherData";
-import { type UserRole } from "@/lib/examClient";
-import { CURRENT_STUDENT } from "./data";
-import styles from "./chii-profile.module.css";
+import {
+  clearAuthSession,
+  formatExamError,
+  getAuthSession,
+  MSG,
+  sendExamRequest,
+  type AuthUser,
+} from "@/lib/examClient";
+import styles from "./profile.module.css";
+
+const ROLE_LABELS = {
+  ADMIN: "Quản trị viên",
+  TEACHER: "Giảng viên",
+  STUDENT: "Thí sinh",
+} as const;
 
 export function ChiiProfile({ security = false }: { security?: boolean }) {
-  const [role, setRole] = useState<UserRole>("STUDENT");
-  const [fullName, setFullName] = useState(CURRENT_STUDENT.fullName);
-  const [email, setEmail] = useState(CURRENT_STUDENT.email);
-  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const forced = searchParams.get("force") === "1";
 
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
-  const [pwSuccess, setPwSuccess] = useState<string | null>(null);
 
   useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem("chii-demo-role");
-      if (saved === "ADMIN") {
-        setRole("ADMIN");
-        setFullName(CURRENT_ADMIN.fullName);
-        setEmail(CURRENT_ADMIN.email);
-      } else if (saved === "TEACHER") {
-        setRole("TEACHER");
-        setFullName(CURRENT_TEACHER.fullName);
-        setEmail(CURRENT_TEACHER.email);
-      }
-    } catch {
-      // ignore
+    const ses = getAuthSession();
+    if (!ses) {
+      router.replace("/login");
+      return;
     }
-  }, []);
+    setUser(ses.user);
+  }, [router]);
 
+  const role = user?.role ?? "STUDENT";
   const isTeacher = role === "TEACHER";
   const isAdmin = role === "ADMIN";
   const hideMssv = isTeacher || isAdmin;
 
-  function handleSaveProfile(e: FormEvent) {
-    e.preventDefault();
-    setSavedMsg("Đã cập nhật hồ sơ thành công!");
-    window.setTimeout(() => setSavedMsg(null), 3000);
-  }
-
-  function handleChangePassword(e: FormEvent) {
+  async function handleChangePassword(e: FormEvent) {
     e.preventDefault();
     setPwError(null);
-    setPwSuccess(null);
 
     if (!oldPassword || !newPassword) {
       setPwError("Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới.");
       return;
     }
-    if (newPassword.length < 6) {
-      setPwError("Mật khẩu mới nên có ít nhất 6 ký tự.");
+    if (newPassword.length < 8 || !/\p{L}/u.test(newPassword) || !/\d/.test(newPassword)) {
+      setPwError("Mật khẩu mới cần có ít nhất 8 ký tự, gồm cả chữ và số (FR-02/FR-07).");
+      return;
+    }
+    if (newPassword === oldPassword) {
+      setPwError("Mật khẩu mới phải khác mật khẩu hiện tại.");
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -66,23 +67,28 @@ export function ChiiProfile({ security = false }: { security?: boolean }) {
       return;
     }
 
-    setOldPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
-    setPwSuccess("Đã đổi mật khẩu! Khi nối backend thật, các phiên đăng nhập khác sẽ tự động bị thu hồi.");
+    setSubmitting(true);
+    try {
+      const res = await sendExamRequest(MSG.AUTH_CHANGE_PW, {
+        currentPassword: oldPassword,
+        newPassword,
+      });
+      if (!res.ok) {
+        setPwError(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
+        return;
+      }
+      clearAuthSession();
+      router.replace("/login?reason=pw_changed");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
-  const username = isAdmin
-    ? CURRENT_ADMIN.username
-    : isTeacher
-      ? CURRENT_TEACHER.username
-      : CURRENT_STUDENT.username;
-
-  const roleSubtitle = isAdmin
-    ? `${CURRENT_ADMIN.role} · ${CURRENT_ADMIN.username}`
-    : isTeacher
-      ? `${CURRENT_TEACHER.role} · ${CURRENT_TEACHER.username}`
-      : `${CURRENT_STUDENT.role} · MSSV: ${CURRENT_STUDENT.studentCode}`;
+  const roleSubtitle = user
+    ? hideMssv
+      ? `${ROLE_LABELS[user.role]} · ${user.loginName}`
+      : `${ROLE_LABELS[user.role]} · MSSV: ${user.studentNo ?? user.loginName}`
+    : "Đang tải...";
 
   return (
     <div className={styles.wrap}>
@@ -91,7 +97,7 @@ export function ChiiProfile({ security = false }: { security?: boolean }) {
           Hồ sơ
         </Link>
         <Link href="/profile/security" className={`${styles.subTab} ${security ? styles.subTabActive : ""}`}>
-          Tài khoản
+          Đổi mật khẩu
         </Link>
       </div>
 
@@ -117,7 +123,7 @@ export function ChiiProfile({ security = false }: { security?: boolean }) {
           </div>
           <div>
             <h1 style={{ margin: 0, fontSize: "1.45rem", fontWeight: 900 }}>
-              {security ? "Bảo mật & Tài khoản" : fullName}
+              {security ? "Đổi mật khẩu" : user?.displayName ?? "Hồ sơ cá nhân"}
             </h1>
             <p style={{ margin: "4px 0 0", color: "var(--ink-muted)", fontWeight: 700, fontSize: "0.95rem" }}>
               {roleSubtitle}
@@ -126,48 +132,43 @@ export function ChiiProfile({ security = false }: { security?: boolean }) {
         </div>
 
         {!security ? (
-          <form onSubmit={handleSaveProfile} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <div className={styles.formGrid}>
+          <div className={styles.formGrid}>
+            <label className={styles.field}>
+              <span className={styles.label}>Họ và tên</span>
+              <input className={styles.input} value={user?.displayName ?? ""} readOnly />
+            </label>
+
+            {!hideMssv ? (
               <label className={styles.field}>
-                <span className={styles.label}>Họ và tên</span>
-                <input className={styles.input} value={fullName} onChange={(e) => setFullName(e.target.value)} />
+                <span className={styles.label}>Mã số sinh viên</span>
+                <input className={styles.input} value={user?.studentNo ?? ""} readOnly />
               </label>
-
-              {!hideMssv ? (
-                <label className={styles.field}>
-                  <span className={styles.label}>Mã số sinh viên</span>
-                  <input className={styles.input} value={CURRENT_STUDENT.studentCode} readOnly />
-                </label>
-              ) : (
-                <label className={styles.field}>
-                  <span className={styles.label}>Tên đăng nhập</span>
-                  <input className={styles.input} value={username} readOnly />
-                </label>
-              )}
-
-              <label className={styles.field} style={hideMssv ? { gridColumn: "1 / -1" } : undefined}>
-                <span className={styles.label}>Email</span>
-                <input className={styles.input} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            ) : (
+              <label className={styles.field}>
+                <span className={styles.label}>Tên đăng nhập</span>
+                <input className={styles.input} value={user?.loginName ?? ""} readOnly />
               </label>
+            )}
 
-              {!hideMssv && (
-                <label className={styles.field}>
-                  <span className={styles.label}>Tên đăng nhập</span>
-                  <input className={styles.input} value={username} readOnly />
-                </label>
-              )}
-            </div>
+            <label className={styles.field} style={hideMssv ? { gridColumn: "1 / -1" } : undefined}>
+              <span className={styles.label}>Email</span>
+              <input className={styles.input} value={user?.email ?? "—"} readOnly />
+            </label>
 
-            {savedMsg && <div className={styles.notice}>{savedMsg}</div>}
-
-            <div>
-              <button type="submit" className="cute-btn cute-btn-primary">
-                Lưu thông tin
-              </button>
-            </div>
-          </form>
+            {!hideMssv && (
+              <label className={styles.field}>
+                <span className={styles.label}>Tên đăng nhập</span>
+                <input className={styles.input} value={user?.loginName ?? ""} readOnly />
+              </label>
+            )}
+          </div>
         ) : (
           <form onSubmit={handleChangePassword} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            {forced && (
+              <div className={styles.notice}>
+                Đây là lần đăng nhập đầu tiên với mật khẩu tạm. Bạn cần đổi mật khẩu mới để tiếp tục sử dụng hệ thống.
+              </div>
+            )}
             <div className={styles.formGrid}>
               <label className={styles.field} style={{ gridColumn: "1 / -1" }}>
                 <span className={styles.label}>Mật khẩu hiện tại</span>
@@ -177,6 +178,7 @@ export function ChiiProfile({ security = false }: { security?: boolean }) {
                   value={oldPassword}
                   onChange={(e) => setOldPassword(e.target.value)}
                   placeholder="Nhập mật khẩu hiện tại..."
+                  disabled={submitting}
                 />
               </label>
               <label className={styles.field}>
@@ -186,7 +188,8 @@ export function ChiiProfile({ security = false }: { security?: boolean }) {
                   type="password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Ít nhất 6 ký tự..."
+                  placeholder="Ít nhất 8 ký tự, có chữ và số..."
+                  disabled={submitting}
                 />
               </label>
               <label className={styles.field}>
@@ -197,16 +200,16 @@ export function ChiiProfile({ security = false }: { security?: boolean }) {
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Nhập lại mật khẩu mới..."
+                  disabled={submitting}
                 />
               </label>
             </div>
 
             {pwError && <div className={styles.error}>{pwError}</div>}
-            {pwSuccess && <div className={styles.notice}>{pwSuccess}</div>}
 
             <div>
-              <button type="submit" className="cute-btn cute-btn-primary">
-                Đổi mật khẩu
+              <button type="submit" className="cute-btn cute-btn-primary" disabled={submitting}>
+                {submitting ? "Đang cập nhật..." : "Đổi mật khẩu"}
               </button>
             </div>
           </form>

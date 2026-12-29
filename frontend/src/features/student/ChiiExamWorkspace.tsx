@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChiiBear, HachiCat } from "@/components/mascot/ChiikawaMascots";
 import { LEVEL_LABELS, PRACTICE_SUBJECTS, SAMPLE_EXAM_QUESTIONS, STUDENT_ROOMS } from "./data";
-import styles from "./chii-exam.module.css";
+import styles from "./exam.module.css";
 
 type SaveState = "idle" | "saving" | "saved";
 

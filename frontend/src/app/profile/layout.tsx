@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChiiHeader } from "@/features/student-chii/ChiiHeader";
+import { ChiiHeader } from "@/features/student/ChiiHeader";
 
 export default function ProfileLayout({ children }: { children: ReactNode }) {
   return (

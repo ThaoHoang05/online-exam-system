@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { ChiiDropdown } from "@/features/student-chii/ChiiDropdown";
-import cardStyles from "@/features/student-chii/chii-cards.module.css";
+import { ChiiDropdown } from "@/features/student/ChiiDropdown";
+import cardStyles from "@/features/student/cards.module.css";
 import {
   checkExamMatrix,
   listCatalog,

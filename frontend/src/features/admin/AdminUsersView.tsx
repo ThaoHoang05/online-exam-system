@@ -1,0 +1,420 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { ChiiBear } from "@/components/mascot/ChiikawaMascots";
+import { ChiiDropdown, type DropdownOption } from "@/features/student/ChiiDropdown";
+import cardStyles from "@/features/student/cards.module.css";
+import tStyles from "@/features/teacher/teacher.module.css";
+import { formatExamError, MSG, sendExamRequest, type UserRole } from "@/lib/examClient";
+
+type AccountStatus = "ACTIVE" | "PENDING" | "LOCKED" | "DISABLED";
+
+type AccountItem = {
+  id: string;
+  loginName: string;
+  displayName: string;
+  studentNo: string | null;
+  email: string | null;
+  role: UserRole;
+  status: AccountStatus;
+  lockedUntil: string | null;
+  mustChangePassword: boolean;
+  createdAt: string;
+};
+
+const PAGE_SIZE = 20;
+
+const ROLE_FILTER_OPTIONS: DropdownOption<"ALL" | UserRole>[] = [
+  { value: "ALL", label: "Tất cả vai trò", dotColor: "#c9b5ae" },
+  { value: "STUDENT", label: "Sinh viên", dotColor: "#ff8fae" },
+  { value: "TEACHER", label: "Giảng viên", dotColor: "#2f96cc" },
+  { value: "ADMIN", label: "Admin", dotColor: "#8663cc" },
+];
+
+const STATUS_FILTER_OPTIONS: DropdownOption<"ALL" | AccountStatus>[] = [
+  { value: "ALL", label: "Tất cả trạng thái", dotColor: "#c9b5ae" },
+  { value: "ACTIVE", label: "Hoạt động", dotColor: "#6fd3a6" },
+  { value: "PENDING", label: "Chờ duyệt", dotColor: "#ffd966" },
+  { value: "LOCKED", label: "Bị khóa", dotColor: "#f06e7d" },
+  { value: "DISABLED", label: "Ngừng dùng", dotColor: "#a3938d" },
+];
+
+const ROLE_LABEL: Record<UserRole, string> = {
+  STUDENT: "Sinh viên",
+  TEACHER: "Giảng viên",
+  ADMIN: "Admin",
+};
+
+const STATUS_LABEL: Record<AccountStatus, string> = {
+  ACTIVE: "Hoạt động",
+  PENDING: "Chờ duyệt",
+  LOCKED: "Bị khóa",
+  DISABLED: "Ngừng dùng",
+};
+
+export function AdminUsersView() {
+  const [items, setItems] = useState<AccountItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [query, setQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState<"ALL" | UserRole>("ALL");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | AccountStatus>("ALL");
+
+  // Tạo tài khoản giảng viên
+  const [showCreateTeacher, setShowCreateTeacher] = useState(false);
+  const [tLogin, setTLogin] = useState("");
+  const [tName, setTName] = useState("");
+  const [tEmail, setTEmail] = useState("");
+  const [creating, setCreating] = useState(false);
+
+  // Nhập CSV sinh viên
+  const [showImport, setShowImport] = useState(false);
+  const [csvText, setCsvText] = useState("login_name,display_name,student_no,email\n");
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<{
+    dryRun: boolean;
+    created: Array<{ loginName: string; displayName: string; studentNo: string; tempPassword?: string }>;
+    skippedCount: number;
+    errorCount: number;
+  } | null>(null);
+
+  function notify(msg: string) {
+    setErrMsg(null);
+    setToast(msg);
+  }
+
+  const loadAccounts = useCallback(async () => {
+    setLoading(true);
+    setErrMsg(null);
+    try {
+      const res = await sendExamRequest<{ items: AccountItem[]; total: number }>(MSG.ACCOUNT_LIST, {
+        q: query.trim(),
+        role: roleFilter === "ALL" ? null : roleFilter,
+        status: statusFilter === "ALL" ? null : statusFilter,
+        page,
+      });
+      if (!res.ok || !res.data) {
+        setErrMsg(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
+        return;
+      }
+      setItems(res.data.items);
+      setTotal(res.data.total);
+    } finally {
+      setLoading(false);
+    }
+  }, [query, roleFilter, statusFilter, page]);
+
+  useEffect(() => {
+    void loadAccounts();
+  }, [loadAccounts]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query, roleFilter, statusFilter]);
+
+  async function handleCreateTeacher(e: FormEvent) {
+    e.preventDefault();
+    if (creating) return;
+    setErrMsg(null);
+    setCreating(true);
+    try {
+      const res = await sendExamRequest<{ user: AccountItem; tempPassword: string }>(
+        MSG.ACCOUNT_CREATE_TEACHER,
+        { loginName: tLogin.trim(), displayName: tName.trim(), email: tEmail.trim() || undefined }
+      );
+      if (!res.ok || !res.data) {
+        setErrMsg(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
+        return;
+      }
+      notify(
+        `Đã tạo giảng viên "${res.data.user.loginName}". Mật khẩu tạm (chỉ hiện 1 lần): ${res.data.tempPassword}`
+      );
+      setTLogin("");
+      setTName("");
+      setTEmail("");
+      setShowCreateTeacher(false);
+      await loadAccounts();
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleAccountOp(user: AccountItem, op: "lock" | "unlock" | "setRole", role?: UserRole) {
+    setErrMsg(null);
+    const res = await sendExamRequest<{ user: AccountItem }>(MSG.ACCOUNT_UPDATE, {
+      userId: user.id,
+      op,
+      role,
+    });
+    if (!res.ok) {
+      setErrMsg(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
+      return;
+    }
+    if (op === "lock") notify(`Đã khóa tài khoản "${user.loginName}" và thu hồi phiên.`);
+    else if (op === "unlock") notify(`Đã mở khóa / kích hoạt tài khoản "${user.loginName}".`);
+    else if (op === "setRole" && role) notify(`Đã đổi vai trò "${user.loginName}" sang ${ROLE_LABEL[role]}.`);
+    await loadAccounts();
+  }
+
+  async function handleResetPassword(user: AccountItem) {
+    setErrMsg(null);
+    const res = await sendExamRequest<{ tempPassword: string }>(MSG.ACCOUNT_RESET_PW, { userId: user.id });
+    if (!res.ok || !res.data) {
+      setErrMsg(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
+      return;
+    }
+    notify(`Mật khẩu tạm mới cho "${user.loginName}" (chỉ hiện 1 lần): ${res.data.tempPassword}`);
+  }
+
+  async function handleImportCsv(dryRun: boolean) {
+    if (importing) return;
+    setErrMsg(null);
+    setImporting(true);
+    try {
+      const res = await sendExamRequest<{
+        created: Array<{ loginName: string; displayName: string; studentNo: string; tempPassword?: string }>;
+        skipped: unknown[];
+        errors: unknown[];
+      }>(MSG.ACCOUNT_IMPORT_STUDENTS, { csv: csvText, dryRun });
+      if (!res.ok || !res.data) {
+        setErrMsg(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
+        return;
+      }
+      setImportResult({
+        dryRun,
+        created: res.data.created,
+        skippedCount: res.data.skipped.length,
+        errorCount: res.data.errors.length,
+      });
+      if (!dryRun) {
+        notify(`Đã nhập ${res.data.created.length} thí sinh mới (bỏ qua ${res.data.skipped.length}, lỗi ${res.data.errors.length}).`);
+        await loadAccounts();
+      }
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  return (
+    <div className={cardStyles.detailWrap}>
+      <div className={cardStyles.pageTitleRow}>
+        <h1 className={cardStyles.pageTitle}>Quản lý tài khoản</h1>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <button type="button" className="cute-btn cute-btn-soft" onClick={() => setShowImport((v) => !v)}>
+            {showImport ? "Đóng nhập CSV" : "Nhập SV từ CSV"}
+          </button>
+          <button type="button" className="cute-btn cute-btn-primary" onClick={() => setShowCreateTeacher((v) => !v)}>
+            + Tạo tài khoản giảng viên
+          </button>
+        </div>
+      </div>
+
+      {toast && <div className={tStyles.alertSuccess}>{toast}</div>}
+      {errMsg && (
+        <div className={tStyles.alertWarn} role="alert">
+          <span>{errMsg}</span>
+        </div>
+      )}
+
+      {showCreateTeacher && (
+        <form onSubmit={handleCreateTeacher} className={`${tStyles.formCard} animate-pop`}>
+          <h2 style={{ margin: 0, fontSize: "1.12rem", fontWeight: 900 }}>Tạo tài khoản Giảng viên</h2>
+          <div className={tStyles.formGrid3}>
+            <label className={tStyles.field}>
+              <span className={tStyles.label}>Tên đăng nhập</span>
+              <input className={tStyles.input} value={tLogin} onChange={(e) => setTLogin(e.target.value)} placeholder="gv11" required />
+            </label>
+            <label className={tStyles.field}>
+              <span className={tStyles.label}>Họ và tên</span>
+              <input className={tStyles.input} value={tName} onChange={(e) => setTName(e.target.value)} placeholder="TS. Nguyễn Văn A" required />
+            </label>
+            <label className={tStyles.field}>
+              <span className={tStyles.label}>Email (tùy chọn)</span>
+              <input className={tStyles.input} type="email" value={tEmail} onChange={(e) => setTEmail(e.target.value)} placeholder="gv@hust.edu.vn" />
+            </label>
+          </div>
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+            <button type="button" className="cute-btn cute-btn-soft" onClick={() => setShowCreateTeacher(false)}>Hủy</button>
+            <button type="submit" className="cute-btn cute-btn-primary" disabled={creating}>
+              {creating ? "Đang tạo..." : "Tạo & sinh mật khẩu tạm"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {showImport && (
+        <div className={`${tStyles.formCard} animate-pop`}>
+          <h2 style={{ margin: 0, fontSize: "1.12rem", fontWeight: 900 }}>Nhập danh sách sinh viên (CSV)</h2>
+          <textarea
+            className={tStyles.textarea}
+            style={{ fontFamily: "ui-monospace, Consolas, monospace", minHeight: 110 }}
+            value={csvText}
+            onChange={(e) => setCsvText(e.target.value)}
+          />
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
+            <button type="button" className="cute-btn cute-btn-soft" disabled={importing} onClick={() => void handleImportCsv(true)}>
+              Kiểm tra trước (Dry run)
+            </button>
+            <button type="button" className="cute-btn cute-btn-primary" disabled={importing} onClick={() => void handleImportCsv(false)}>
+              {importing ? "Đang nhập..." : "Nhập chính thức"}
+            </button>
+          </div>
+          {importResult && (
+            <div style={{ fontSize: "0.9rem", fontWeight: 700 }}>
+              <p style={{ margin: "4px 0" }}>
+                {importResult.dryRun ? "[Kiểm tra thử] " : ""}
+                Sẽ tạo / Đã tạo: <strong>{importResult.created.length}</strong> · Bỏ qua (đã có): <strong>{importResult.skippedCount}</strong> · Lỗi: <strong>{importResult.errorCount}</strong>
+              </p>
+              {!importResult.dryRun && importResult.created.length > 0 && (
+                <div style={{ maxHeight: 140, overflowY: "auto", background: "var(--bg-cream)", padding: 10, borderRadius: 10 }}>
+                  {importResult.created.map((c) => (
+                    <div key={c.loginName}>
+                      {c.loginName} ({c.studentNo}) — Mật khẩu tạm: <code>{c.tempPassword}</code>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className={cardStyles.contentLayout}>
+        <div className={tStyles.formCard} style={{ gap: 14 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <h2 style={{ margin: 0, fontSize: "1.18rem", fontWeight: 900 }}>
+              Danh sách tài khoản ({total})
+            </h2>
+            {totalPages > 1 && (
+              <span style={{ fontSize: "0.88rem", fontWeight: 700, color: "var(--ink-muted)" }}>
+                Trang {page} / {totalPages}
+              </span>
+            )}
+          </div>
+
+          {loading ? (
+            <div className={cardStyles.emptyState}>
+              <ChiiBear size={58} mood="study" />
+              <p style={{ margin: 0 }}>Đang tải danh sách tài khoản...</p>
+            </div>
+          ) : (
+            <div className={tStyles.tableWrap}>
+              <table className={tStyles.table}>
+                <thead>
+                  <tr>
+                    <th>Tài khoản</th>
+                    <th>Vai trò</th>
+                    <th>Trạng thái</th>
+                    <th style={{ textAlign: "right" }}>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((u) => (
+                    <tr key={u.id}>
+                      <td>
+                        <div style={{ fontWeight: 800 }}>{u.displayName}</div>
+                        <div style={{ fontSize: "0.84rem", color: "var(--ink-muted)" }}>
+                          {u.loginName}
+                          {u.studentNo ? ` · MSSV ${u.studentNo}` : ""}
+                          {u.email ? ` · ${u.email}` : ""}
+                        </div>
+                      </td>
+                      <td>
+                        <select
+                          className={tStyles.select}
+                          style={{ padding: "5px 10px", fontSize: "0.86rem", minWidth: 120 }}
+                          value={u.role}
+                          onChange={(e) => void handleAccountOp(u, "setRole", e.target.value as UserRole)}
+                          aria-label={`Vai trò của ${u.loginName}`}
+                        >
+                          <option value="STUDENT">Sinh viên</option>
+                          <option value="TEACHER">Giảng viên</option>
+                          <option value="ADMIN">Admin</option>
+                        </select>
+                      </td>
+                      <td>
+                        <span
+                          className="cute-badge"
+                          style={
+                            u.status === "ACTIVE"
+                              ? { background: "var(--mint-soft)", color: "#1d7a52", borderColor: "#9ee2c2" }
+                              : u.status === "PENDING"
+                                ? { background: "#fff8de", color: "#8f6706", borderColor: "#f3d473" }
+                                : { background: "var(--danger-soft)", color: "#b93b4b", borderColor: "#f4b6be" }
+                          }
+                        >
+                          {STATUS_LABEL[u.status]}
+                        </span>
+                      </td>
+                      <td style={{ textAlign: "right" }}>
+                        <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                          <button
+                            type="button"
+                            className={`${tStyles.smallBtn} ${tStyles.smallBtnBlue}`}
+                            onClick={() => void handleResetPassword(u)}
+                          >
+                            Đặt lại MK
+                          </button>
+                          <button
+                            type="button"
+                            className={`${tStyles.smallBtn} ${u.status === "LOCKED" ? tStyles.smallBtnBlue : tStyles.smallBtnDanger}`}
+                            onClick={() => void handleAccountOp(u, u.status === "LOCKED" || u.status === "PENDING" ? "unlock" : "lock")}
+                          >
+                            {u.status === "LOCKED" ? "Mở khóa" : u.status === "PENDING" ? "Duyệt" : "Khóa"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {totalPages > 1 && (
+            <div style={{ display: "flex", justifyContent: "center", gap: 10 }}>
+              <button type="button" className="cute-btn cute-btn-soft" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                ← Trước
+              </button>
+              <button type="button" className="cute-btn cute-btn-soft" disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
+                Sau →
+              </button>
+            </div>
+          )}
+        </div>
+
+        <aside className={cardStyles.filterSidebar} aria-label="Bộ lọc tài khoản">
+          <h2 className={cardStyles.sidebarHeading}>Bộ lọc</h2>
+
+          <div className={cardStyles.sidebarField}>
+            <label htmlFor="admin-user-q" className={cardStyles.sidebarLabel}>Tìm kiếm</label>
+            <input
+              id="admin-user-q"
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Tên, username, MSSV..."
+              className={cardStyles.searchInput}
+            />
+          </div>
+
+          <div className={cardStyles.sidebarField}>
+            <span className={cardStyles.sidebarLabel}>Vai trò</span>
+            <ChiiDropdown value={roleFilter} options={ROLE_FILTER_OPTIONS} onChange={setRoleFilter} ariaLabel="Lọc theo vai trò" />
+          </div>
+
+          <div className={cardStyles.sidebarField}>
+            <span className={cardStyles.sidebarLabel}>Trạng thái</span>
+            <ChiiDropdown value={statusFilter} options={STATUS_FILTER_OPTIONS} onChange={setStatusFilter} ariaLabel="Lọc theo trạng thái" />
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}

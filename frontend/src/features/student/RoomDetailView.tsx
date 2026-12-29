@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ChiiBear, UsaBunny } from "@/components/mascot/ChiikawaMascots";
 import { ACCENT_STYLES, STUDENT_ROOMS, type StudentRoomAttempt } from "./data";
-import styles from "./chii-cards.module.css";
+import styles from "./cards.module.css";
 
 type DetailTab = "exam" | "result";
 
