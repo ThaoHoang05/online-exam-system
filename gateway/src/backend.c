@@ -10,11 +10,13 @@
 #include <string.h>
 #include <errno.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include "gateway.h"
 #include "clock.h"
 #include "pending.h"
+#include "log.h"
 
 static long long nextRetryMs = 0;
 static int failLogged = 0;          /* chỉ in "not available" một lần cho tới khi nối được */
@@ -72,7 +74,7 @@ void backendNotifyClose(struct Conn *c, const char *reason){
 
 void backendConnect(void){
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if(fd < 0){ perror("socket(AF_UNIX)"); return; }
+    if(fd < 0){ logErrno("socket(AF_UNIX)"); return; }
 
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof(addr));
@@ -82,7 +84,7 @@ void backendConnect(void){
     /* Unix socket cục bộ: connect thành công hoặc báo lỗi ngay, không có bắt tay để chờ */
     if(connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0){
         if(!failLogged){
-            printf("[ipc] backend %s not available: %s (retry every %d ms)\n",
+            logLine(LOG_WARN, "BACKEND", "backend %s not available: %s (retry every %d ms)",
                    gw.backendPath, strerror(errno), IPC_RETRY_MS);
             failLogged = 1;
         }
@@ -95,17 +97,25 @@ void backendConnect(void){
     struct ucred cred;
     socklen_t len = sizeof(cred);
     if(getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) < 0){
-        perror("SO_PEERCRED");
+        logErrno("SO_PEERCRED");
         close(fd);
         return;
     }
     if(cred.uid != getuid()){
-        printf("[security] backend socket owned by uid %u, expected %u: refused\n",
+        logLine(LOG_ERROR, "SECURITY", "backend socket owned by uid %u, expected %u: refused",
                (unsigned)cred.uid, (unsigned)getuid());
         close(fd);
         return;
     }
     if(fd >= POLLER_MAX_FDS){ close(fd); return; }
+
+    /* connect ở trên cần chế độ chờ, nên giờ mới chuyển sang non-blocking */
+    int flags = fcntl(fd, F_GETFL, 0);
+    if(flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0){
+        logErrno("fcntl");
+        close(fd);
+        return;
+    }
 
     struct Conn *c = connNew(fd, 0);
     if(c == NULL){ close(fd); return; }
@@ -116,7 +126,7 @@ void backendConnect(void){
 
     gw.ipc = c;
     failLogged = 0;
-    printf("[ipc] connected to backend %s (peer pid=%d uid=%u)\n",
+    logLine(LOG_OK, "BACKEND", "connected to backend %s (peer pid=%d uid=%u)",
            gw.backendPath, (int)cred.pid, (unsigned)cred.uid);
 
     /* Backend vừa khởi động không biết ai đang online: gửi lại danh sách */
@@ -125,12 +135,12 @@ void backendConnect(void){
         struct Conn *cl = gw.connByFd[fd2];
         if(cl != NULL && cl->closing == CONN_OPEN){ backendNotifyOpen(cl); n++; }
     }
-    if(n > 0) printf("[ipc] resent CONN_OPEN for %d clients\n", n);
+    if(n > 0) logLine(LOG_INFO, "BACKEND", "resent CONN_OPEN for %d clients", n);
 }
 
 /** Backend sập hoặc lỗi: mọi yêu cầu đang chờ nhận SERVICE_UNAVAILABLE, kết nối client giữ nguyên. */
 static void backendDown(void){
-    printf("[ipc] backend connection lost: %s; %d pending requests failed\n",
+    logLine(LOG_ERROR, "BACKEND", "backend connection lost: %s; %d pending requests failed",
            gw.ipc->closeReason ? gw.ipc->closeReason : "unknown", pendingCount());
     pollerDel(gw.poller, gw.ipc->fd);
     connFree(gw.ipc);
@@ -145,7 +155,7 @@ static void backendDown(void){
 /** IPC_SEND: payload = connId (8 byte big-endian) + type (1 byte) + body. Đẩy tới client, corrId 0. */
 static void handlePush(const struct Frame *f){
     if(f->payloadLen < 9){
-        printf("[ipc] IPC_SEND too short, ignored\n");
+        logLine(LOG_WARN, "BACKEND", "IPC_SEND too short, ignored");
         return;
     }
     const unsigned char *p = (const unsigned char *)f->payload;
@@ -154,7 +164,7 @@ static void handlePush(const struct Frame *f){
     if(c != NULL && c->closing == CONN_OPEN){
         connSendFrame(c, p[8], 0, f->payload + 9, f->payloadLen - 9);
     } else {
-        printf("[ipc] push to #%llu dropped: client gone\n", (unsigned long long)connId);
+        logLine(LOG_WARN, "BACKEND", "push to #%llu dropped: client gone", (unsigned long long)connId);
     }
 }
 
@@ -166,7 +176,7 @@ static void handleFrame(const struct Frame *f){
     struct Pending *p = pendingFind(f->corrId);
     if(p == NULL){
         /* Đã TIMEOUT rồi, hoặc ipcId lạ: bỏ, không gửi nhầm cho ai */
-        printf("[ipc] late or unknown reply ipcId=%u (%s) dropped\n", f->corrId, frameTypeName(f->type));
+        logLine(LOG_WARN, "BACKEND", "late or unknown reply ipcId=%u (%s) dropped", f->corrId, frameTypeName(f->type));
         return;
     }
     finish(p, f->type, f->payload, f->payloadLen);
@@ -250,7 +260,7 @@ void backendSweep(long long now){
             expired++;
         }
     }
-    if(expired > 0) printf("[ipc] %d requests timed out\n", expired);
+    if(expired > 0) logLine(LOG_WARN, "BACKEND", "%d requests timed out", expired);
 
     if(gw.ipc == NULL && now >= nextRetryMs){
         backendConnect();

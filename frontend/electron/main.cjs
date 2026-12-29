@@ -2,132 +2,15 @@
 "use strict";
 
 const { app, BrowserWindow, ipcMain } = require("electron");
-const net = require("node:net");
 const path = require("node:path");
 
 const { GatewayClient } = require("./gatewayClient.cjs");
-const { CLIENT_MAX_PAYLOAD, encodeFrame, FrameDecoder } = require(path.join(__dirname, "../../backend/frame.js"));
 
 const WEB_URL = process.env.EXAM_WEB_URL || "http://localhost:3000";
 const GATEWAY_HOST = process.env.EXAM_GATEWAY_HOST || "127.0.0.1";
 const GATEWAY_PORT = Number(process.env.EXAM_GATEWAY_PORT || "5500");
 
-const MSG_HELLO = 0x01;
-const MSG_PING = 0x03;
-const MSG_PONG = 0x04;
-const MSG_NOTICE = 0x09;
-const MSG_ERROR = 0x7f;
-
 let mainWindow = null;
-let sock = null;
-let nextCorrId = 1;
-let reconnectTimer = null;
-let pingTimer = null;
-const pending = new Map();
-
-function rejectAllPending(errMsg) {
-  for (const [, entry] of pending) {
-    clearTimeout(entry.timer);
-    entry.resolve({ ok: false, error: errMsg });
-  }
-  pending.clear();
-}
-
-function sendRaw(type, payload, timeoutMs = 15000) {
-  return new Promise((resolve) => {
-    if (!sock || sock.destroyed) {
-      resolve({ ok: false, error: "GATEWAY_NOT_CONNECTED" });
-      return;
-    }
-    const corrId = nextCorrId++;
-    if (nextCorrId > 0x7fffffff) nextCorrId = 1;
-    const timer = setTimeout(() => {
-      pending.delete(corrId);
-      resolve({ ok: false, error: "REQUEST_TIMEOUT" });
-    }, timeoutMs);
-    pending.set(corrId, { resolve, timer });
-    sock.write(encodeFrame(type, corrId, JSON.stringify(payload ?? {})));
-  });
-}
-
-function connectGateway() {
-  if (sock && !sock.destroyed) return;
-  if (reconnectTimer) {
-    clearTimeout(reconnectTimer);
-    reconnectTimer = null;
-  }
-
-  const decoder = new FrameDecoder(CLIENT_MAX_PAYLOAD);
-  const s = net.connect(GATEWAY_PORT, GATEWAY_HOST);
-  sock = s;
-
-  s.on("connect", () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send("exam:push", { type: 0, payload: { kind: "CONNECTION_UP" } });
-    }
-    void sendRaw(MSG_HELLO, { protocol: 1 });
-    if (pingTimer) clearInterval(pingTimer);
-    pingTimer = setInterval(() => {
-      if (sock && !sock.destroyed) {
-        sock.write(encodeFrame(MSG_PING, 0, "{}"));
-      }
-    }, 10000);
-  });
-
-  s.on("data", (chunk) => {
-    let frames;
-    try {
-      frames = decoder.push(chunk);
-    } catch {
-      s.destroy();
-      return;
-    }
-    for (const f of frames) {
-      if (f.type === MSG_PONG) continue;
-      let parsed = {};
-      try {
-        parsed = f.payload.length ? JSON.parse(f.payload.toString("utf8")) : {};
-      } catch {
-        parsed = {};
-      }
-      if (f.corrId === 0 || f.type === MSG_NOTICE) {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send("exam:push", { type: f.type, payload: parsed });
-        }
-        continue;
-      }
-      const entry = pending.get(f.corrId);
-      if (!entry) continue;
-      clearTimeout(entry.timer);
-      pending.delete(f.corrId);
-      if (f.type === MSG_ERROR) {
-        entry.resolve({ ok: false, error: parsed.code || "ERROR", data: parsed });
-      } else {
-        entry.resolve({ ok: true, data: parsed });
-      }
-    }
-  });
-
-  const onClose = () => {
-    if (pingTimer) {
-      clearInterval(pingTimer);
-      pingTimer = null;
-    }
-    if (sock === s) sock = null;
-    rejectAllPending("GATEWAY_DISCONNECTED");
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send("exam:push", { type: 0, payload: { kind: "CONNECTION_DOWN" } });
-    }
-    if (!reconnectTimer) {
-      reconnectTimer = setTimeout(connectGateway, 2000);
-    }
-  };
-
-  s.on("close", onClose);
-  s.on("error", () => {
-    // 'close' fires right after 'error'
-  });
-}
 
 const gatewayClient = new GatewayClient({
   host: GATEWAY_HOST,
@@ -144,6 +27,10 @@ function sendToRenderer(channel, data) {
 
 gatewayClient.on("state", (status) => {
   sendToRenderer("exam:connectionState", status);
+
+  // Giao diện nghe trạng thái mạng qua kênh push. "reconnecting" lặp lại ở mỗi lần thử, nên trang vừa tải lại cũng biết đang mất mạng
+  const kind = { connected: "CONNECTION_UP", reconnecting: "CONNECTION_DOWN" }[status.state];
+  if (kind) sendToRenderer("exam:push", { type: 0, payload: { kind } });
 });
 
 gatewayClient.on("push", (message) => {
@@ -255,16 +142,9 @@ ipcMain.handle("exam:sendRequest", async (_event, message) => {
       details: error.extra || {},
     };
   }
-  const { type, payload } = message ?? {};
-  if (!sock || sock.destroyed) {
-    connectGateway();
-    return { ok: false, error: "GATEWAY_NOT_CONNECTED" };
-  }
-  return sendRaw(type, payload);
 });
 
 app.whenReady().then(() => {
-  connectGateway();
   createWindow();
 
   // Tự động kết nối Gateway khi Electron khởi động.
@@ -282,9 +162,6 @@ app.on("before-quit", () => {
 });
 
 app.on("window-all-closed", () => {
-  if (reconnectTimer) clearTimeout(reconnectTimer);
-  if (pingTimer) clearInterval(pingTimer);
-  if (sock && !sock.destroyed) sock.destroy();
   if (process.platform !== "darwin") {
     app.quit();
   }

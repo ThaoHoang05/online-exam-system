@@ -70,11 +70,12 @@ gateway/
 │   ├── frame.h/.c        định dạng frame, mã loại thông điệp, cắt/dựng header
 │   ├── poller.h/.c       bọc poll(): mảng pollfd, thêm / đổi / gỡ fd
 │   ├── tcpopt.h/.c       tùy chọn TCP: NODELAY, keepalive, USER_TIMEOUT
+│   ├── log.h/.c          dạng chung của mọi dòng log, màu khi in ra terminal
 │   ├── clock.h/.c        đồng hồ đơn điệu và giờ thực (ms)
 │   └── client.c          client dòng lệnh để thử giao thức
 └── test/
     ├── test_frame.c      unit test cho frame.c (không cần mạng)
-    └── test_server.py    kiểm thử tích hợp: tự bật backend + gateway, chạy 43 kịch bản
+    └── test_server.py    kiểm thử tích hợp: tự bật backend + gateway, chạy 44 kịch bản
 ```
 
 ### Vai trò từng file
@@ -163,6 +164,11 @@ Mọi thông điệp, cả client ↔ gateway lẫn gateway ↔ backend, đều 
 | `0x2A` / `0x2B` | LOG_QUERY | C ↔ B | `{"userId?","from?","to?","action?","result?","cursor?"}` → `{"items","nextCursor"}`, 50 dòng; `from`, `to` dạng `YYYY-MM-DD` theo giờ Việt Nam, tính cả hai ngày |
 | `0x2C` / `0x2D` | CONFIG_GET | C ↔ B | `{}` → `{"settings":{"<khóa>":{"value","min","max","updatedBy","updatedAt"}}}`; khóa bật/tắt (`practice_enabled`) không có `min`, `max` |
 | `0x2E` / `0x2F` | CONFIG_SET | C ↔ B | `{"key","value"}` → `{"setting"}` |
+| `0x70` / `0x71` | PRACTICE_OVERVIEW | C ↔ B | `{}` → `{"enabled","subjects","current","history"}`: cây môn kèm số câu theo mức độ, lượt đang dở, 200 lượt nộp gần nhất |
+| `0x72` / `0x73` | PRACTICE_START | C ↔ B | `{"topicIds","difficulty","count"}` → `{"attempt"}`; các chủ đề cùng một môn, `difficulty` là `EASY`, `MEDIUM`, `HARD` hoặc `null` (mọi mức), `count` 5–50 |
+| `0x74` / `0x75` | PRACTICE_GET | C ↔ B | `{"attemptId"}` → `{"attempt"}`, có `savedAnswers`; `answerKeys` (đáp án, giải thích) chỉ có sau khi nộp |
+| `0x76` / `0x77` | PRACTICE_SAVE_ANSWER | C ↔ B | `{"attemptId","questionId","answerValue":{"optionIds"},"flagged","seq"}` → `{"questionId","seq","ignored"}`; `seq` không lớn hơn bản đã lưu thì bỏ qua |
+| `0x78` / `0x79` | PRACTICE_SUBMIT | C ↔ B | `{"attemptId"}` → `{"attempt"}` đã chấm; gửi lại vẫn nhận cùng kết quả |
 | `0x7F` | ERROR | G/B → C | `{"code":"..."}` |
 | `0x50` | IPC_SEND | B → G | `connId` (8 byte) + `type` (1 byte) + body: đẩy frame tới một client |
 | `0x51` | IPC_CONN_OPEN | G → B | `{"connId":N,"ip":"..."}` |
@@ -212,6 +218,10 @@ Backend có thể trả thêm:
 | `TEMP_LOCKED` | Sai `max_failed_logins` lần (mặc định 5) trong 15 phút; kèm `retryAfterSeconds` |
 | `ACCOUNT_LOCKED` | Đúng mật khẩu nhưng tài khoản không ở trạng thái `ACTIVE`: bị khóa, ngừng dùng hoặc đang chờ duyệt |
 | `WRONG_CURRENT_PASSWORD`, `WEAK_PASSWORD`, `SAME_PASSWORD`, `IN_EXAM` | Đổi mật khẩu bị từ chối |
+| `PRACTICE_DISABLED` | Admin đang tắt luyện tập (`practice_enabled`) |
+| `PRACTICE_IN_PROGRESS` | Còn một lượt luyện tập chưa nộp; kèm `attemptId` để làm tiếp |
+| `PRACTICE_SUBMITTED` | Lưu đáp án vào lượt đã nộp |
+| `INSUFFICIENT_QUESTIONS` | Không đủ câu để tạo đề; kèm `needed`, `available`, `missing` |
 | `FORBIDDEN` | Sai vai trò, hoặc đối tượng ngoài phạm vi; kèm `reason: "IN_USE"` nếu mục cần xóa đang được dùng |
 | `NOT_FOUND` | Đối tượng không tồn tại |
 | `DUPLICATE` | Tạo giảng viên trùng; kèm `field`: `loginName` hoặc `email` |
@@ -362,7 +372,7 @@ Payload gốc **không bị copy** ra bộ đệm tạm. `connSendFrame3` ghép 
 | Backend trả lời | 5 s; nhập danh sách sinh viên 60 s | `ERROR TIMEOUT` |
 | fd | < 1024 (`POLLER_MAX_FDS`) | Từ chối kết nối mới |
 
-Tùy chọn TCP cho mỗi kết nối (`tcpopt.c`): `TCP_NODELAY` để frame nhỏ đi ngay; keepalive dò sau 10 s im lặng, mỗi 5 s, 3 lần không đáp thì coi như chết (~25 s); `TCP_USER_TIMEOUT` 30 s, tức dữ liệu gửi đi 30 s không được ACK thì báo lỗi thay vì chờ ~15 phút như mặc định của Linux.
+Tùy chọn TCP cho mỗi kết nối (`tcpopt.c`): `TCP_NODELAY` để frame nhỏ đi ngay; keepalive dò sau 10 s im lặng, mỗi 5 s; `TCP_USER_TIMEOUT` 30 s, tức 30 s không được ACK thì báo `ETIMEDOUT` thay vì chờ ~15 phút như mặc định của Linux. Khi có `TCP_USER_TIMEOUT`, Linux dùng nó thay cho số lần dò (`TCP_KEEPCNT`), nên client mất mạng bị phát hiện sau 30 s chứ không phải 10 + 3×5 = 25 s.
 
 Bộ đệm đọc và hàng đợi ghi được **trả RAM khi rỗng**, nên sau một frame 1 MB, 300 kết nối không giữ 300 MB.
 
@@ -373,12 +383,36 @@ Bộ đệm đọc và hàng đợi ghi được **trả RAM khi rỗng**, nên 
 1. **`./test_frame`**: unit test `frame.c` với gói tách từng byte, hai frame dính nhau, `length` giả (quá lớn, quá nhỏ), payload rỗng, big-endian, biên 1 MB, sửa từng byte thì bị SHA-256 phát hiện.
 2. **`node --test ../backend/test/*.test.js`**: unit test của backend. Nếu có biến `DATABASE_URL` thì chạy thêm kiểm thử đăng nhập qua gateway thật, trên một CSDL tạm tự tạo và tự xóa; không có thì bỏ qua phần này:
    `node --env-file=../.env.demo --test ../backend/test/*.test.js`
-3. **`python3 test/test_server.py ./server 5700`**: tự bật backend (`EXAM_TEST=1`) và gateway, chạy 43 kịch bản:
+3. **`python3 test/test_server.py ./server 5700`**: tự bật backend (`EXAM_TEST=1`) và gateway, chạy 44 kịch bản:
    - giao thức: HELLO/PING, gói dính, gói tách, loại lạ, payload 512 KB, BYE, `length` giả, gói bị sửa giữa đường;
    - tải và giới hạn: 300 client, client 301 bị từ chối, giới hạn theo IP, client đọc chậm (20.000 frame), client không đọc;
    - IPC: `SO_PEERCRED`, `IPC_CONN_OPEN`, đẩy `NOTICE`, `FORBIDDEN_TYPE`, `TIMEOUT`, trả lời muộn bị bỏ, backpressure, BYE chờ trả lời xong, kill backend, nối lại, gửi lại danh sách online;
    - hết giờ: idle, frame dở, PING giữ kết nối;
    - tắt máy: `SIGTERM`/`SIGINT` thoát mã 0, không lỗi ASan/UBSan, không rò bộ nhớ.
+
+### Đo hiệu năng `poll`
+
+`python3 test/bench_poll.py` (khoảng 25 giây) chỉ dùng PING, nên đo riêng gateway. Kết quả ngày 29/12/2026, i5-12500H, WSL2, client và gateway cùng máy:
+
+| Kết nối đang mở | Kết nối gửi PING | p50 | p99 | PING/giây | CPU gateway cho một PING |
+|---|---|---|---|---|---|
+| 10 | 1 | 37 µs | 180 µs | 20.303 | 23,4 µs |
+| 10 | cả 10 | 46 µs | 366 µs | 101.283 | 7,1 µs |
+| 300 | 1 | 48 µs | 252 µs | 15.637 | 57,8 µs |
+| 300 | cả 300 | 0,9 ms | 2,4 ms | 200.607 | 4,8 µs |
+
+`poll` phải duyệt mọi fd, nên khi chỉ một client gửi thì giữ 300 kết nối tốn thêm khoảng 34 µs CPU mỗi lần thức. Khi mọi client cùng gửi, một lần duyệt phục vụ được nhiều client nên giá cho mỗi PING còn thấp hơn. 300 kết nối im lặng gần như không tốn CPU. Với giới hạn 300 client, `poll` là đủ.
+
+### Thử mất mạng thật
+
+Gateway và client ở hai network namespace nối bằng `veth`. Giữa chừng client chặn mọi gói đến (`iptables -A INPUT -j DROP`), nên gateway không nhận được FIN hay RST, giống rút dây mạng:
+
+| Gateway | Sau khi cắt mạng | Log |
+|---|---|---|
+| Mặc định (`-t 30`) | 30 s | `closed: idle timeout` |
+| `-t 120` | 30 s | `closed: Connection timed out` (`ETIMEDOUT`) |
+
+Hai lớp bảo vệ độc lập cùng ở mức 30 s. Với cấu hình mặc định, giới hạn im lặng thường đóng trước, nên muốn thấy `ETIMEDOUT` phải tăng `-t`. Kết quả giống nhau dù kết nối đang im lặng hay còn PONG chưa được ACK.
 
 Log của lần chạy nằm ở `server_test.log`, `server_timeout.log`, `backend_test.log` (đã có trong `.gitignore`).
 

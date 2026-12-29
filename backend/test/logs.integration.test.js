@@ -78,7 +78,7 @@ test('log hoat dong va cau hinh', { skip }, async (t) => {
     try {
       await signIn('khonglog');
       await ok(MSG.ACCOUNT_UPDATE, { userId: id, op: 'lock' });
-      await config('max_waiting_rooms', 12);
+      await config('min_room_gap_minutes', 45);
     } finally {
       await db.query('ALTER TABLE audit_logs_off RENAME TO audit_logs');
     }
@@ -88,24 +88,24 @@ test('log hoat dong va cau hinh', { skip }, async (t) => {
 
   await t.test('cau hinh: mac dinh, tran cung, ghi log cu -> moi', async () => {
     const { settings } = await ok(MSG.CONFIG_GET);
-    assert.deepEqual(settings.max_running_rooms.value, 5);
+    assert.deepEqual(settings.max_students_per_batch.value, 250);
     assert.deepEqual([settings.session_idle_minutes.value, settings.max_failed_logins.value, settings.default_pass_score.value], [30, 5, 5]);
-    const r = await admin.request(MSG.CONFIG_SET, { key: 'max_running_rooms', value: 6 });
+    const r = await admin.request(MSG.CONFIG_SET, { key: 'max_students_per_batch', value: 251 });
     expectError(r, 'OUT_OF_RANGE');
-    assert.deepEqual([r.body.min, r.body.max], [1, 5]);
+    assert.deepEqual([r.body.min, r.body.max], [1, 250]);
     expectError(await admin.request(MSG.CONFIG_SET, { key: 'max_students_per_room', value: 51 }), 'OUT_OF_RANGE');
-    for (const [key, value] of [['max_running_rooms', '3'], ['max_running_rooms', 2.5], ['max_running_rooms', null], ['max_running_rooms', true], ['practice_enabled', 1], ['default_pass_score', 5.555], ['constructor', 1], [undefined, 1]]) {
+    for (const [key, value] of [['max_students_per_batch', '3'], ['max_students_per_batch', 2.5], ['max_students_per_batch', null], ['max_students_per_batch', true], ['practice_enabled', 1], ['default_pass_score', 5.555], ['constructor', 1], [undefined, 1]]) {
       expectError(await admin.request(MSG.CONFIG_SET, { key, value }), 'BAD_REQUEST');
     }
-    const s = await config('max_running_rooms', 3);
-    assert.deepEqual([s.key, s.value, s.updatedBy], ['max_running_rooms', 3, 'admin']);
+    const s = await config('max_students_per_batch', 3);
+    assert.deepEqual([s.key, s.value, s.updatedBy], ['max_students_per_batch', 3, 'admin']);
     assert.ok(Date.now() - new Date(s.updatedAt) < 10000);
-    assert.equal((await ok(MSG.CONFIG_GET)).settings.max_running_rooms.value, 3);
+    assert.equal((await ok(MSG.CONFIG_GET)).settings.max_students_per_batch.value, 3);
     assert.equal((await config('default_pass_score', 5.55)).value, 5.55);
     assert.equal((await config('practice_enabled', false)).value, false);
     const { items } = await query({ action: 'config.change' });
     assert.deepEqual(items.map((x) => x.details),
-      [{ setting: 'practice_enabled', from: true, to: false }, { setting: 'default_pass_score', from: 5, to: 5.55 }, { setting: 'max_running_rooms', from: 5, to: 3 }]);
+      [{ setting: 'practice_enabled', from: true, to: false }, { setting: 'default_pass_score', from: 5, to: 5.55 }, { setting: 'max_students_per_batch', from: 250, to: 3 }]);
   });
 
   await t.test('max_failed_logins va session_idle_minutes co hieu luc ngay', async () => {
@@ -123,11 +123,11 @@ test('log hoat dong va cau hinh', { skip }, async (t) => {
 
   await t.test('khoi dong lai: giu cau hinh da luu; DB bi sua tay vuot tran -> keo ve tran', async () => {
     await db.query(`UPDATE system_settings SET setting_value = '99' WHERE setting_key = 'max_students_per_room'`);
-    await db.query(`UPDATE system_settings SET setting_value = '"abc"' WHERE setting_key = 'max_waiting_rooms'`);
+    await db.query(`UPDATE system_settings SET setting_value = '"abc"' WHERE setting_key = 'min_room_gap_minutes'`);
     await restartBackend();
     admin = await signIn('admin');
     const { settings } = await ok(MSG.CONFIG_GET);
-    assert.deepEqual([settings.max_running_rooms.value, settings.max_students_per_room.value, settings.max_waiting_rooms.value, settings.practice_enabled.value], [3, 50, 10, false]);
+    assert.deepEqual([settings.max_students_per_batch.value, settings.max_students_per_room.value, settings.min_room_gap_minutes.value, settings.practice_enabled.value], [3, 50, 30, false]);
   });
 
   await t.test('giang vien, thi sinh -> FORBIDDEN, gop thanh mot dong access.denied', async () => {
@@ -135,7 +135,7 @@ test('log hoat dong va cau hinh', { skip }, async (t) => {
       const id = await addUser(`cam-${role}`, { role });
       const c = await signIn(`cam-${role}`);
       for (const type of [MSG.LOG_QUERY, MSG.CONFIG_GET, MSG.CONFIG_SET]) {
-        expectError(await c.request(type, { key: 'max_running_rooms', value: 1 }), 'FORBIDDEN');
+        expectError(await c.request(type, { key: 'max_students_per_batch', value: 1 }), 'FORBIDDEN');
       }
       const { items } = await query({ userId: id, action: 'access.denied' });
       assert.deepEqual(items.map((x) => [x.result, x.details]), [['DENIED', { permission: 'log.view' }]]);

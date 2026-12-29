@@ -258,7 +258,7 @@ def main():
 
         # ---------- Bước 7: đường IPC tới backend ----------
         gw = read_file("server_test.log")
-        check("[ipc] connected to backend" in gw and "peer pid=" in gw,
+        check("connected to backend" in gw and "peer pid=" in gw,
               "gateway noi backend qua Unix socket, kiem tra SO_PEERCRED (pid/uid)")
 
         a, b = conn(), conn()
@@ -267,7 +267,7 @@ def main():
         id_a = json.loads(read_frames(a, 1)[0][2])["connId"]
         read_frames(b, 1)
         time.sleep(0.3)
-        check(f"client #{id_a} 127.0.0.1 online" in read_file("backend_test.log"),
+        check(f"#{id_a} 127.0.0.1 online" in read_file("backend_test.log"),
               "backend nhan IPC_CONN_OPEN kem connId va IP")
 
         a.sendall(frame(ECHO, 5, js({"pushAll": "phong 1 bat dau"})))
@@ -369,6 +369,7 @@ def main():
     text = read_file("server_test.log")
     check("nodelay=1 keepalive=1 idle=10 intvl=5 cnt=3 user_timeout=30000" in text,
           "tuy chon TCP doc lai tu kernel dung")
+    check("\x1b" not in text, "log ghi ra file khong co ma mau")
     check(code == 0 and "server stopped" in text, f"SIGTERM -> tat gon, ma thoat {code}")
     check("AddressSanitizer" not in text and "runtime error" not in text, "log gateway khong co loi ASan / UBSan")
 

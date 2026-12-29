@@ -87,6 +87,15 @@ const char *frameTypeName(uint8_t type){
         case IPC_SEND:       return "IPC_SEND";
         case IPC_CONN_OPEN:  return "IPC_CONN_OPEN";
         case IPC_CONN_CLOSE: return "IPC_CONN_CLOSE";
-        default:           return "UNKNOWN";
+    }
+    /* Gateway không biết từng lệnh nghiệp vụ, chỉ biết nhóm (bảng dải mã ở README §4) */
+    switch(type >> 4){
+        case 0x1: return "AUTH";
+        case 0x2: return "ADMIN";
+        case 0x3: return "QUESTION";
+        case 0x4: return "ROOM";
+        case 0x6: return "ATTEMPT";
+        case 0x7: return "PRACTICE";
+        default:  return "UNKNOWN";
     }
 }

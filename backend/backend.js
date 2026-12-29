@@ -22,6 +22,7 @@ process.env.UV_THREADPOOL_SIZE ??= String(require('node:os').availableParallelis
  */
 const fs = require('node:fs');
 const net = require('node:net');
+const log = require('./log');
 const { MSG, IPC_MAX_PAYLOAD, encodeFrame, FrameDecoder } = require('./frame');
 const { createPool } = require('./db');
 const { createAuth } = require('./auth');
@@ -35,6 +36,7 @@ require('./logs');
 require('./catalog');
 require('./questions');
 require('./rooms');
+require('./practice');
 
 const args = process.argv.slice(2);
 const socketArg = args.indexOf('--socket');
@@ -42,12 +44,12 @@ const socketPath = socketArg >= 0 && args[socketArg + 1] ? args[socketArg + 1] :
 const TEST_MODE = process.env.EXAM_TEST === '1';
 
 if (!process.env.DATABASE_URL && !TEST_MODE) {
-  console.error('DATABASE_URL is not set. Run: node --env-file=.env backend/backend.js');
+  log.error('CONFIG', 'DATABASE_URL is not set. Run: node --env-file=.env backend/backend.js');
   process.exit(1);
 }
 
 if (!(getSettings().session_idle_minutes > 0)) {
-  console.error('SESSION_IDLE_SECONDS must be a positive number');
+  log.error('CONFIG', 'SESSION_IDLE_SECONDS must be a positive number');
   process.exit(1);
 }
 
@@ -55,13 +57,9 @@ const clients = new Map();   // connId -> conn, xem auth/index.js
 let gateway = null;          // socket tới gateway (chỉ một)
 let stopRoomScheduler = null;
 
-function log(...a) {
-  console.log(new Date().toISOString(), ...a);
-}
-
 const pool = createPool();
-pool.on('error', (e) => log('database connection lost:', e.message));   // không bắt thì cả backend sập
-const auth = createAuth({ pool, push: pushTo, log, getSettings });
+pool.on('error', (e) => log.error('DB', `database connection lost: ${e.message}`));   // không bắt thì cả backend sập
+const auth = createAuth({ pool, push: pushTo, log: (...a) => log.error('AUTH', a.join(' ')), getSettings });
 setInterval(auth.sweep, 60 * 1000);
 
 function send(type, corrId, obj) {
@@ -106,7 +104,7 @@ function handleRequest(f) {
   const reply = (type, obj) => { if (gateway === from) send(type, f.corrId, obj); };
   // Mỗi kết nối xử lý lần lượt: lệnh gửi liền sau đăng nhập phải thấy kết quả đăng nhập
   conn.queue = conn.queue.then(() => dispatch(conn, f.type, body, reply)).catch((e) => {
-    log('request failed:', e.message);
+    log.error('REQUEST', `#${connId} 0x${f.type.toString(16)} failed: ${e.message}`);
     reply(MSG.ERROR, { code: 'SERVICE_UNAVAILABLE' });
   });
 }
@@ -130,7 +128,7 @@ function handleFrame(f) {
     case MSG.IPC_CONN_OPEN: {
       const { connId, ip } = JSON.parse(f.payload.toString('utf8'));
       clients.set(connId, auth.open(connId, ip));
-      log(`client #${connId} ${ip} online (total ${clients.size})`);
+      log.ok('CLIENT', `#${connId} ${ip} online (total ${clients.size})`);
       return;
     }
     case MSG.IPC_CONN_CLOSE: {
@@ -138,7 +136,7 @@ function handleFrame(f) {
       const conn = clients.get(connId);
       if (conn) auth.close(conn);
       clients.delete(connId);
-      log(`client #${connId} offline: ${reason} (total ${clients.size})`);
+      log.info('CLIENT', `#${connId} offline: ${reason} (total ${clients.size})`);
       return;
     }
     default:
@@ -148,12 +146,12 @@ function handleFrame(f) {
 
 const server = net.createServer((sock) => {
   if (gateway) {
-    log('second gateway connection refused');
+    log.warn('GATEWAY', 'second gateway connection refused');
     sock.destroy();
     return;
   }
   gateway = sock;   // clients đang rỗng; gateway sẽ gửi lại IPC_CONN_OPEN cho mọi client đang mở
-  log('gateway connected');
+  log.ok('GATEWAY', 'gateway connected');
   const decoder = new FrameDecoder(IPC_MAX_PAYLOAD);
 
   sock.on('data', (chunk) => {
@@ -161,20 +159,20 @@ const server = net.createServer((sock) => {
     try {
       frames = decoder.push(chunk);
     } catch (e) {
-      log('bad frame from gateway:', e.message);
+      log.error('GATEWAY', `bad frame from gateway: ${e.message}`);
       sock.destroy();
       return;
     }
     for (const f of frames) handleFrame(f);
   });
   sock.on('close', () => {
-    log('gateway disconnected');
+    log.warn('GATEWAY', 'gateway disconnected');
     if (gateway === sock) gateway = null;
     // connId bắt đầu lại từ 1 nếu gateway khởi động lại: phiên không được trỏ tới connId cũ
     for (const conn of clients.values()) auth.close(conn);
     clients.clear();
   });
-  sock.on('error', (e) => log('gateway socket error:', e.message));
+  sock.on('error', (e) => log.error('GATEWAY', `gateway socket error: ${e.message}`));
 });
 
 /** CSDL hỏng thì thoát ngay, thay vì chạy rồi để từng người đăng nhập nhận lỗi */
@@ -182,8 +180,8 @@ async function loadFromDatabase() {
   try {
     await loadSettings(pool);
   } catch (e) {
-    console.error('cannot use the database in DATABASE_URL:', e.message || e.code);
-    if (e.code === '42P01') console.error('Tables are missing. Run: node --env-file=.env backend/scripts/migrate.js');
+    log.error('DB', `cannot use the database in DATABASE_URL: ${e.message || e.code}`);
+    if (e.code === '42P01') log.error('DB', 'Tables are missing. Run: node --env-file=.env backend/scripts/migrate.js');
     process.exit(1);
   }
 }
@@ -195,7 +193,7 @@ async function start() {
     stopRoomScheduler = startRoomScheduler({
       pool,
       broadcastNotice,
-      log,
+      log: (m) => log[/failed/.test(m) ? 'error' : 'info']('ROOM', m),
     });
   }
 
@@ -207,13 +205,17 @@ async function start() {
 function onListening() {
   // Chỉ tiến trình cùng người dùng mới kết nối được (gateway kiểm tra ngược lại bằng SO_PEERCRED)
   fs.chmodSync(socketPath, 0o600);
-  log(`backend listening on ${socketPath} (pid ${process.pid}${TEST_MODE ? ', TEST MODE' : ''})`);
+  log.banner('EXAM BACKEND', [
+    ['socket', socketPath],
+    ['pid', process.pid],
+    ...(TEST_MODE ? [['mode', 'TEST MODE']] : []),
+  ]);
 }
 
 start();
 
 function shutdown(sig) {
-  log(`received ${sig}, shutting down`);
+  log.info('SYSTEM', `received ${sig}, shutting down`);
   stopRoomScheduler?.();
   server.close();
   if (gateway) gateway.destroy();

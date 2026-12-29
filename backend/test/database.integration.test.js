@@ -51,7 +51,7 @@ test('migrate va seed', { skip }, async (t) => {
     assert.deepEqual([...a, ...b].sort(), await names());
     assert.deepEqual(await migrate(pool), []);
     const { rows } = await pool.query(`SELECT schemaname s, count(*)::int n FROM pg_tables WHERE schemaname IN ('public', 'private') GROUP BY 1 ORDER BY 1`);
-    assert.deepEqual(rows, [{ s: 'public', n: 11 }]);   // 10 bảng + schema_migrations
+    assert.deepEqual(rows, [{ s: 'public', n: 12 }]);   // 11 bảng + schema_migrations
   });
 
   await t.test('CSDL con schema cu: tu choi, khong mat du lieu; chay 000 roi migrate thi duoc bo moi', async () => {
@@ -84,7 +84,10 @@ test('migrate va seed', { skip }, async (t) => {
     await pool.query('DELETE FROM schema_migrations');
     await assert.rejects(migrate(pool), /--baseline/);
     await assert.rejects(migrate(pool, { baseline: '004' }), /is not in/);
-    assert.equal((await migrate(pool, { baseline: '004_audit_and_security.sql' })).at(-1), '004_audit_and_security.sql');
+    const logs = [];
+    await migrate(pool, { baseline: '004_audit_and_security.sql', log: (line) => logs.push(line) });
+    assert.ok(logs.includes('marked  004_audit_and_security.sql'));
+    assert.ok(logs.includes('applied 006_catalog_and_question_version.sql'), 'file sau baseline phai duoc chay');
     assert.deepEqual(await migrate(pool), []);
   });
 
