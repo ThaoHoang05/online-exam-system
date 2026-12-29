@@ -155,15 +155,60 @@ export type RoomMutationResult = {
   errors?: RosterImportError[];
 };
 
+export type ExamPaperQuestion = {
+  id: string;
+  difficulty?: "EASY" | "MEDIUM" | "HARD";
+  questionType: "SINGLE_CHOICE" | "MULTIPLE_CHOICE";
+  contentBlocks: Array<{ type: string; value?: string; lang?: string; src?: string; alt?: string }>;
+  options: Array<{ id: string; label: string; content: Array<{ type: string; value?: string; lang?: string; src?: string; alt?: string }> }>;
+};
+
+export type SavedAttemptAnswer = {
+  questionId: string;
+  answerValue: { optionIds: string[] };
+  flagged: boolean;
+  seq: number;
+};
+
 export type AttemptTimerSnapshot = {
   attemptId: string;
   roomId: string;
   roomStatus: RoomStatus;
   attemptStatus: "READY" | "IN_PROGRESS" | "SUBMITTED" | "AUTO_SUBMITTED" | "CANCELLED";
   serverNow: number;
+  startedAt?: number | null;
   endsAt: number | null;
   remainingSeconds: number;
   pausedAt: string | null;
+  paperQuestions?: ExamPaperQuestion[];
+  savedAnswers?: SavedAttemptAnswer[];
+};
+
+export type AttemptSubmitResult = {
+  attemptId: string;
+  status: "SUBMITTED" | "AUTO_SUBMITTED";
+  score: number;
+  passed: boolean;
+  answeredCount: number;
+  correctCount: number;
+  totalCount: number;
+  submittedAt: number | null;
+  alreadySubmitted: boolean;
+};
+
+export type AttemptResultPayload = {
+  attemptId: string;
+  roomId: string;
+  status: "SUBMITTED" | "AUTO_SUBMITTED";
+  submittedAt: number | null;
+  answeredCount: number;
+  correctCount: number;
+  totalCount: number;
+  score: number | null;
+  passed: boolean;
+  paperQuestions?: ExamPaperQuestion[];
+  answerKeys?: Record<string, { optionIds: string[]; explanation: string | null }>;
+  savedAnswers?: SavedAttemptAnswer[];
 };
 
 function unwrap<T>(res: { ok: boolean; data?: T; error?: string }, fallback: string): T {
@@ -300,6 +345,30 @@ export async function startOrResumeAttempt(roomId: string): Promise<AttemptTimer
 export async function getAttemptTimerState(roomId: string): Promise<AttemptTimerSnapshot> {
   const res = await sendExamRequest<{ attempt: AttemptTimerSnapshot }>(MSG.ATTEMPT_STATE, { roomId });
   return unwrap(res, "Không thể đồng bộ thời gian bài thi.").attempt;
+}
+
+export async function saveAttemptAnswer(payload: {
+  attemptId: string;
+  questionId: string;
+  answerValue: { optionIds: string[] };
+  flagged: boolean;
+  seq: number;
+}): Promise<{ saved: boolean; ignored: boolean; questionId: string; seq: number }> {
+  const res = await sendExamRequest<{ saved: boolean; ignored: boolean; questionId: string; seq: number }>(
+    MSG.ATTEMPT_SAVE_ANSWER,
+    payload
+  );
+  return unwrap(res, "Không thể lưu đáp án.");
+}
+
+export async function submitExamAttempt(attemptId: string): Promise<AttemptSubmitResult> {
+  const res = await sendExamRequest<{ attempt: AttemptSubmitResult }>(MSG.ATTEMPT_SUBMIT, { attemptId });
+  return unwrap(res, "Không thể nộp bài thi.").attempt;
+}
+
+export async function getAttemptResult(attemptId: string): Promise<AttemptResultPayload> {
+  const res = await sendExamRequest<{ result: AttemptResultPayload }>(MSG.ATTEMPT_RESULT, { attemptId });
+  return unwrap(res, "Không thể tải kết quả bài thi.").result;
 }
 
 /**

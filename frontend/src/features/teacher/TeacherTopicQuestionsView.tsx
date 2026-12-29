@@ -19,6 +19,7 @@ import {
   type CatalogSubject,
   type QuestionItem,
 } from "@/lib/questionBankApi";
+import { QuestionImportModal } from "./QuestionImportModal";
 import styles from "./teacher.module.css";
 import { type QuestionBankKind } from "./teacherData";
 
@@ -67,6 +68,7 @@ export function TeacherTopicQuestionsView({
 
   // Editor (2-6 lựa chọn A-F, hỗ trợ nhiều đáp án đúng)
   const [editorOpen, setEditorOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<QuestionItem | null>(null);
   const [qBank, setQBank] = useState<QuestionBankKind>(initialBank);
   const [qLevel, setQLevel] = useState<DifficultyLevel>("MEDIUM");
@@ -347,9 +349,14 @@ export function TeacherTopicQuestionsView({
           ← {subject.name}
         </Link>
 
-        <button type="button" className="cute-btn cute-btn-primary" onClick={openNewQuestion}>
-          + Thêm câu hỏi ({bank === "EXAM" ? "Đề thi" : "Luyện tập"})
-        </button>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <button type="button" className="cute-btn cute-btn-blue" onClick={() => setImportOpen(true)}>
+            Nhập từ Word / PDF
+          </button>
+          <button type="button" className="cute-btn cute-btn-primary" onClick={openNewQuestion}>
+            + Thêm câu hỏi ({bank === "EXAM" ? "Đề thi" : "Luyện tập"})
+          </button>
+        </div>
       </div>
 
       <div>
@@ -780,6 +787,19 @@ export function TeacherTopicQuestionsView({
           </div>
         </aside>
       </div>
+      {importOpen && (
+        <QuestionImportModal
+          topicId={topicId}
+          topicName={chapterAndTopic.topic.name}
+          initialBank={bank}
+          onClose={() => setImportOpen(false)}
+          onImported={(count) => {
+            setImportOpen(false);
+            notify(`Đã nhập thành công ${count} câu hỏi vào chủ đề!`);
+            void loadAll();
+          }}
+        />
+      )}
     </div>
   );
 }

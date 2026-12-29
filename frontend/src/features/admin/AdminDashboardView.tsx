@@ -6,6 +6,7 @@ import { UsaBunny } from "@/components/mascot/Mascots";
 import cardStyles from "@/features/student/cards.module.css";
 import tStyles from "@/features/teacher/teacher.module.css";
 import { formatExamError, MSG, sendExamRequest } from "@/lib/examClient";
+import { getSystemOverviewStats, type SystemOverviewStats } from "@/lib/statsApi";
 
 type SettingEntry = {
   value: number | boolean;
@@ -31,6 +32,7 @@ const SETTING_LABELS: Record<string, string> = {
 
 export function AdminDashboardView() {
   const [settings, setSettings] = useState<SettingsMap>({});
+  const [overview, setOverview] = useState<SystemOverviewStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -53,6 +55,9 @@ export function AdminDashboardView() {
 
   useEffect(() => {
     void loadSettings();
+    getSystemOverviewStats()
+      .then(setOverview)
+      .catch(() => setOverview(null));
   }, [loadSettings]);
 
   async function handleSaveSetting(key: string, value: number | boolean) {
@@ -87,6 +92,35 @@ export function AdminDashboardView() {
       {errMsg && (
         <div className={tStyles.alertWarn} role="alert">
           <span>{errMsg}</span>
+        </div>
+      )}
+
+      {overview && (
+        <div className={tStyles.kpiGrid}>
+          <div className={tStyles.kpiCard}>
+            <p className={tStyles.kpiLabel}>Người dùng (SV / GV / Admin)</p>
+            <p className={tStyles.kpiValue} style={{ fontSize: "1.32rem" }}>
+              {overview.usersByRole.STUDENT} / {overview.usersByRole.TEACHER} / {overview.usersByRole.ADMIN}
+            </p>
+          </div>
+          <div className={tStyles.kpiCard}>
+            <p className={tStyles.kpiLabel}>Câu hỏi hiển thị (Thi / LT)</p>
+            <p className={tStyles.kpiValue} style={{ fontSize: "1.32rem" }}>
+              {overview.questionsByBank.EXAM} / {overview.questionsByBank.PRACTICE}
+            </p>
+          </div>
+          <div className={tStyles.kpiCard}>
+            <p className={tStyles.kpiLabel}>Phòng chiếm suất (Đang / Dừng)</p>
+            <p className={tStyles.kpiValue} style={{ color: "#1d7a52" }}>
+              {overview.roomsByStatus.RUNNING + overview.roomsByStatus.PAUSED} / 5
+            </p>
+          </div>
+          <div className={tStyles.kpiCard}>
+            <p className={tStyles.kpiLabel}>Bài thi đã nộp (TB toàn hệ)</p>
+            <p className={tStyles.kpiValue} style={{ color: "#1e78a8", fontSize: "1.32rem" }}>
+              {overview.totalSubmittedExamAttempts} ({overview.avgExamScore.toFixed(2)})
+            </p>
+          </div>
         </div>
       )}
 
@@ -165,6 +199,9 @@ export function AdminDashboardView() {
         <aside style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <section className={tStyles.formCard} style={{ padding: 20, gap: 12 }}>
             <h2 style={{ margin: 0, fontSize: "1.06rem", fontWeight: 900 }}>Lối tắt quản trị</h2>
+            <Link href="/admin/rooms" className="cute-btn cute-btn-primary">
+              Quản lý phòng thi →
+            </Link>
             <Link href="/admin/users" className="cute-btn cute-btn-soft">
               Quản lý tài khoản →
             </Link>

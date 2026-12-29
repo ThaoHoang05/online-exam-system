@@ -130,9 +130,15 @@ ipcMain.handle("exam:sendRequest", async (_event, message) => {
       message.payload
     );
 
+    // Không bao giờ trả token đăng nhập ra renderer (H5 / N14); token chỉ nằm trong Main Process.
+    const safeData =
+      data && typeof data === "object" && !Array.isArray(data) && "token" in data
+        ? (({ token: _hidden, ...rest }) => rest)(data)
+        : data;
+
     return {
       ok: true,
-      data,
+      data: safeData,
     };
   } catch (error) {
     return {

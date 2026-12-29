@@ -52,7 +52,7 @@ Mỗi việc được giao cho người đã viết phần code đó, đối chi
 - [ ] **N11.** Ghi trạng thái `JOINED` khi thí sinh mở phòng, để biết ai đã có mặt (CV-23).
 - [ ] **N12.** Đóng khẩn cấp phải bắt buộc có lý do ở server, không chỉ ở giao diện (CV-32).
 - [x] **N13.** Mỗi app chỉ còn 1 kết nối tới gateway: đã bỏ bộ kết nối cũ trong [main.cjs](../frontend/electron/main.cjs); `GatewayClient` phát `CONNECTION_UP` và `CONNECTION_DOWN` (CV-16). Thảo làm thay.
-- [ ] **N14.** Không trả token đăng nhập ra giao diện, chỉ giữ ở main process. Làm cùng H5 (CV-16).
+- [x] **N14.** Không trả token đăng nhập ra giao diện, chỉ giữ ở main process. Làm cùng H5 (CV-16).
 - [ ] **N15.** Gỡ file sao lưu trong `database/backups/` khỏi git và thêm thư mục này vào `.gitignore`. File có mật khẩu đã băm và vẫn còn trong lịch sử git, nên hãy đổi các mật khẩu đó nếu còn dùng.
 - [ ] **N16.** Viết test cho phòng thi và làm bài. Hiện chưa có test nào; nên bắt đầu từ N1 → N4.
 
@@ -66,31 +66,31 @@ Mỗi việc được giao cho người đã viết phần code đó, đối chi
 
 ### Chặn
 
-- [ ] **H1. Nối màn làm bài với server** (CV-27)
+- [x] **H1. Nối màn làm bài với server** (CV-27)
   - Ở đâu: [ExamWorkspace.tsx](../frontend/src/features/student/ExamWorkspace.tsx).
   - Hiện tại: màn thi hiện 6 câu mẫu, báo "Đã lưu" và cho nộp, nhưng không gửi gì về server.
   - Cần nối: lấy đề (`ATTEMPT_START`), lưu (`ATTEMPT_SAVE_ANSWER`), nộp (`ATTEMPT_SUBMIT`).
   - Đã chốt (FR-28): chỉ gửi khi thí sinh bấm **Lưu đáp án**, không tự lưu khi chọn. Nút đã có sẵn, cần thay `setTimeout` giả trong `commitSave` bằng lệnh thật, và cảnh báo khi nộp mà còn câu chọn rồi nhưng chưa bấm lưu.
   - Xong khi: "Đã lưu" chỉ hiện sau khi server trả lời; thoát ra vào lại vẫn còn đáp án; nộp xong thì CSDL có điểm.
-- [ ] **H2. Nối màn kết quả của thí sinh** (`ATTEMPT_RESULT`), thay dữ liệu mẫu trong [ResultView.tsx](../frontend/src/features/student/ResultView.tsx) (CV-29). Cần `attemptId` từ N3.
+- [x] **H2. Nối màn kết quả của thí sinh** (`ATTEMPT_RESULT`), thay dữ liệu mẫu trong [ResultView.tsx](../frontend/src/features/student/ResultView.tsx) (CV-29). Cần `attemptId` từ N3.
 
 ### Cần sửa
 
-- [ ] **H3.** Hiện lỗi bằng tiếng Việt trong [examClient.ts](../frontend/src/lib/examClient.ts): server gửi `INVALID_CREDENTIALS`, giao diện lại chờ `BAD_CREDENTIALS`. Bổ sung `SERVICE_UNAVAILABLE` và các mã lỗi mới của phòng thi (CV-17).
-- [ ] **H4.** Bỏ trang `/register` và liên kết tới nó ở màn đăng nhập, vì tài khoản do admin cấp (CV-17).
-- [ ] **H5.** Không lưu token vào `sessionStorage`. Làm cùng N14 (CV-17).
-- [ ] **H6.** Bỏ nút "Bắt đầu ca thi": nút gửi lệnh `START` mà server không có, phòng tự mở theo lịch (CV-32).
-- [ ] **H7.** Đồng hồ thi lấy giờ server qua `getServerTime`. Lệnh PING hiện tại bị `main.cjs` chặn (CV-27).
-- [ ] **H8.** Hỏi lại trước khi đăng xuất lúc đang thi (CV-27).
-- [ ] **H9.** Lưu danh sách mật khẩu ra file sau khi nhập thí sinh từ CSV (CV-19).
-- [ ] **H10.** Thêm lọc log theo người dùng (CV-34).
-- [ ] **H11.** Gỡ `gateway/test/__pycache__` khỏi git và thêm vào `.gitignore`.
+- [x] **H3.** Hiện lỗi bằng tiếng Việt trong [examClient.ts](../frontend/src/lib/examClient.ts): server gửi `INVALID_CREDENTIALS`, giao diện lại chờ `BAD_CREDENTIALS`. Bổ sung `SERVICE_UNAVAILABLE` và các mã lỗi mới của phòng thi (CV-17).
+- [x] **H4.** Bỏ trang `/register` và liên kết tới nó ở màn đăng nhập, vì tài khoản do admin cấp (CV-17).
+- [x] **H5.** Không lưu token vào `sessionStorage`. Làm cùng N14 (CV-17).
+- [x] **H6.** Bỏ nút "Bắt đầu ca thi": nút gửi lệnh `START` mà server không có, phòng tự mở theo lịch (CV-32).
+- [x] **H7.** Đồng hồ thi lấy giờ server qua `getServerTime`. Lệnh PING hiện tại bị `main.cjs` chặn (CV-27).
+- [x] **H8.** Hỏi lại trước khi đăng xuất lúc đang thi (CV-27).
+- [x] **H9.** Lưu danh sách mật khẩu ra file sau khi nhập thí sinh từ CSV (CV-19).
+- [x] **H10.** Thêm lọc log theo người dùng (CV-34).
+- [x] **H11.** Gỡ `gateway/test/__pycache__` khỏi git và thêm vào `.gitignore`.
 
 ### Tính năng còn thiếu
 
-- [ ] **H12.** Màn quản lý phòng cho admin, nếu nhóm chốt admin được quản lý phòng (câu 1, mục 7).
-- [ ] **H13.** Bot tự vào phòng, làm bài, nộp bài. Hiện mới đăng nhập và PING (CV-24).
-- [ ] **H14.** Thống kê bằng dữ liệu thật, gồm cả phần backend (CV-35).
+- [x] **H12.** Màn quản lý phòng cho admin (`/admin/rooms`), tái sử dụng `TeacherRoomsGrid`/`TeacherRoomForm`/`TeacherRoomDetailView`.
+- [x] **H13.** Bot tự vào phòng, làm bài, nộp bài trong `gateway/test/load_bot.py` (CV-24).
+- [x] **H14.** Thống kê bằng dữ liệu thật, gồm cả phần backend (CV-35).
 - [ ] **H15.** Chạy tải 250 bot (CV-37).
 - [ ] **H16.** File cài đặt (CV-40), Server Console (CV-41).
 
@@ -138,10 +138,10 @@ App phải gửi tiếp từ `seq` lớn hơn số đã nhận. Nếu đếm l�
 
 ## 7. Việc chung
 
-**Cần chốt**
+**Đã chốt (30/12/2026)**
 
-1. Admin có được tạo và sửa phòng không? Code cho phép, đặc tả thì không.
-2. Hai giảng viên có được tổ chức thi cùng giờ không? Code bắt mọi đợt thi trong toàn hệ thống cách nhau 30 phút, nên 5 phòng chỉ chạy song song khi thuộc cùng một đợt.
+1. **Admin được tạo và sửa phòng thi** (khớp `permissions.js`).
+2. **Hai giảng viên được tổ chức thi cùng giờ**, miễn tổng số phòng giao nhau trên khoảng đệm **`[scheduled_start_at, scheduled_close_at + 30 phút)`** không vượt quá **5** (`max_running_rooms`). Đã sửa lại `validateSchedule` trong [rooms.js](../backend/rooms.js) theo sweep-line trên khoảng đệm `+30 phút`.
 
 **Chưa có người nhận (PM/BA)**
 

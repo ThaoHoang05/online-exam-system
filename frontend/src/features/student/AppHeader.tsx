@@ -48,16 +48,8 @@ export function AppHeader({ role }: { role?: UserRole }) {
       if (p.kind === "CONNECTION_DOWN") {
         setDisconnected(true);
       } else if (p.kind === "CONNECTION_UP") {
+        // Electron Main Process (gatewayClient.cjs) tự động resume phiên bằng token lưu nội bộ.
         setDisconnected(false);
-        const ses = getAuthSession();
-        if (ses?.token) {
-          void sendExamRequest(MSG.AUTH_RESUME, { token: ses.token }).then((res) => {
-            if (!res.ok) {
-              clearAuthSession();
-              router.replace("/login?reason=expired");
-            }
-          });
-        }
       } else if (type === MSG.NOTICE && p.kind === "SESSION_REVOKED") {
         clearAuthSession();
         router.replace("/login?reason=revoked");
@@ -105,6 +97,12 @@ export function AppHeader({ role }: { role?: UserRole }) {
   }, []);
 
   async function handleLogout() {
+    if (pathname.startsWith("/student/exams/") && !pathname.endsWith("/result")) {
+      const ok = window.confirm(
+        "Bạn đang trong ca thi. Đăng xuất lúc này sẽ không tự nộp bài, nhưng các lựa chọn chưa bấm 'Lưu đáp án' sẽ mất. Bạn chắc chắn muốn đăng xuất?"
+      );
+      if (!ok) return;
+    }
     setOpen(false);
     try {
       await sendExamRequest(MSG.AUTH_LOGOUT, {});

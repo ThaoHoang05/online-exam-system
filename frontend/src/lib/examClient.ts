@@ -15,7 +15,6 @@ export type AuthUser = {
 };
 
 export type AuthSession = {
-  token: string;
   mustChangePassword: boolean;
   user: AuthUser;
 };
@@ -31,6 +30,7 @@ export type ExamFrameResponse<T = unknown> = {
 export type ExamBridgeAPI = {
   runtime: "electron";
   getGatewayConfig: () => Promise<{ host: string; port: number }>;
+  getServerTime?: () => Promise<number | null>;
   sendRequest: <T = unknown>(type: number, payload: unknown) => Promise<ExamFrameResponse<T>>;
   onPush: (callback: (message: { type: number; payload: unknown }) => void) => () => void;
 };
@@ -87,6 +87,8 @@ export const MSG = {
   PRACTICE_GET: 0x74,
   PRACTICE_SAVE_ANSWER: 0x76,
   PRACTICE_SUBMIT: 0x78,
+  STATS_STUDENT: 0x7a,
+  STATS_ROOM: 0x7c,
 } as const;
 
 export function isElectronRuntime(): boolean {
@@ -154,8 +156,41 @@ export function formatExamError(code?: string, data?: Record<string, unknown>): 
       }
       return "Bạn không có quyền thực hiện thao tác này.";
     }
+    case "INVALID_CREDENTIALS":
     case "BAD_CREDENTIALS":
       return "Tên đăng nhập hoặc mật khẩu không đúng.";
+    case "SERVICE_UNAVAILABLE":
+      return "Dịch vụ tạm thời gián đoạn, vui lòng thử lại sau giây lát.";
+    case "SCHEDULE_CONFLICT":
+      return "Lịch phòng thi bị xung đột với ca thi khác.";
+    case "ROOM_CAPACITY_EXCEEDED":
+      return typeof data?.maxConcurrentRooms === "number"
+        ? `Quá giới hạn tối đa ${data.maxConcurrentRooms} phòng thi đồng thời (đã tính 30 phút đệm sau mỗi ca).`
+        : "Đã vượt giới hạn tối đa 5 phòng thi đồng thời.";
+    case "ROOM_NOT_WAITING":
+      return "Chỉ thao tác được khi phòng đang ở trạng thái Chờ thi.";
+    case "ROOM_NOT_RUNNING":
+      return "Phòng thi hiện không ở trạng thái Đang thi.";
+    case "ROOM_PAUSED":
+      return "Phòng thi đang tạm dừng, chưa thể thao tác lúc này.";
+    case "ROOM_CLOSED":
+      return "Phòng thi đã đóng.";
+    case "ROOM_HAS_DATA":
+      return "Phòng đã có dữ liệu thi nên không thể xóa vật lý.";
+    case "INVALID_ROOM_STATUS":
+      return "Trạng thái phòng thi không phù hợp cho thao tác này.";
+    case "INVALID_ATTEMPT_STATE":
+      return "Trạng thái bài thi không hợp lệ.";
+    case "ATTEMPT_EXPIRED":
+      return "Đã hết thời gian làm bài.";
+    case "RESULT_NOT_AVAILABLE":
+      return "Kết quả bài thi chưa sẵn sàng.";
+    case "DUPLICATE_IN_BATCH":
+      return "Danh sách có MSSV bị trùng lặp.";
+    case "STUDENT_NOT_FOUND":
+      return "Có MSSV không tồn tại trong hệ thống.";
+    case "REASON_REQUIRED":
+      return "Bắt buộc nhập lý do cho thao tác này.";
     case "ACCOUNT_LOCKED":
       return "Tài khoản đã bị khóa, vui lòng liên hệ quản trị viên.";
     case "ACCOUNT_DISABLED":

@@ -1,7 +1,5 @@
-import { AuthView } from "@/features/student/AuthView";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Đăng ký" };
-
-export default function Page() {
-  return <AuthView mode="register" />;
+export default function RegisterPage() {
+  redirect("/login");
 }

@@ -452,57 +452,26 @@ async function validateSchedule(tx, start, close, proposedRoomCount, excludeRoom
     [excludeRoomIds],
   );
 
-  // Các phòng cùng batch là một ca thi, không áp dụng khoảng nghỉ giữa chúng.
-  const sessions = new Map();
-  for (const room of existing) {
-    const key = room.batch_id ?? room.id;
-    const prev = sessions.get(key);
-    if (!prev) {
-      sessions.set(key, {
-        start: new Date(room.scheduled_start_at),
-        close: new Date(room.scheduled_close_at),
-      });
-    } else {
-      prev.start = new Date(Math.min(prev.start.getTime(), new Date(room.scheduled_start_at).getTime()));
-      prev.close = new Date(Math.max(prev.close.getTime(), new Date(room.scheduled_close_at).getTime()));
-    }
-  }
-
+  // Mỗi phòng chiếm 1 suất trong khoảng [scheduled_start_at, scheduled_close_at + 30 phút).
+  // Hai giảng viên được tổ chức thi cùng giờ miễn là tại mọi thời điểm tổng số phòng <= MAX_CONCURRENT_ROOMS.
   const gapMs = MIN_ROOM_GAP_MINUTES * 60 * 1000;
-
-  for (const session of sessions.values()) {
-    const enoughGap =
-      start.getTime() >= session.close.getTime() + gapMs
-      || close.getTime() + gapMs <= session.start.getTime();
-
-    if (!enoughGap) {
-      throw new RequestError('SCHEDULE_CONFLICT', {
-        reason: 'MINIMUM_GAP_NOT_MET',
-        minGapMinutes: MIN_ROOM_GAP_MINUTES,
-        conflictingStartAt: session.start,
-        conflictingCloseAt: session.close,
-      });
-    }
-  }
-
-  // Kiểm tra số phòng đồng thời bằng sweep-line trên toàn bộ khoảng lịch.
   const events = [];
 
   for (const room of existing) {
     events.push(
       { time: new Date(room.scheduled_start_at).getTime(), delta: 1 },
-      { time: new Date(room.scheduled_close_at).getTime(), delta: -1 },
+      { time: new Date(room.scheduled_close_at).getTime() + gapMs, delta: -1 },
     );
   }
 
   for (let i = 0; i < proposedRoomCount; i++) {
     events.push(
       { time: start.getTime(), delta: 1 },
-      { time: close.getTime(), delta: -1 },
+      { time: close.getTime() + gapMs, delta: -1 },
     );
   }
 
-  // Kết thúc trước khi bắt đầu tại cùng thời điểm.
+  // Kết thúc (+30p đệm) trước khi bắt đầu tại cùng thời điểm (09:30 >= 09:30 là hợp lệ).
   events.sort((a, b) => a.time - b.time || a.delta - b.delta);
 
   let concurrent = 0;
@@ -516,7 +485,9 @@ async function validateSchedule(tx, start, close, proposedRoomCount, excludeRoom
   if (maximum > MAX_CONCURRENT_ROOMS) {
     throw new RequestError('ROOM_CAPACITY_EXCEEDED', {
       maxConcurrentRooms: MAX_CONCURRENT_ROOMS,
+      maxObserved: maximum,
       proposedRoomCount,
+      minGapMinutes: MIN_ROOM_GAP_MINUTES,
     });
   }
 }

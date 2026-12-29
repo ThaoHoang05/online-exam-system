@@ -34,9 +34,31 @@ export function AdminLogsView() {
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   const [resultFilter, setResultFilter] = useState<"ALL" | "SUCCESS" | "DENIED" | "FAILURE">("ALL");
+  const [userFilter, setUserFilter] = useState("ALL");
+  const [userOptions, setUserOptions] = useState<DropdownOption<string>[]>([
+    { value: "ALL", label: "Tất cả người dùng", dotColor: "#c9b5ae" },
+  ]);
   const [actionFilter, setActionFilter] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+
+  useEffect(() => {
+    void sendExamRequest<{ items: Array<{ id: string; loginName: string; displayName: string }> }>(MSG.ACCOUNT_LIST, {
+      q: "",
+      role: null,
+      status: null,
+      page: 1,
+    }).then((res) => {
+      if (!res.ok || !res.data?.items) return;
+      setUserOptions([
+        { value: "ALL", label: "Tất cả người dùng", dotColor: "#c9b5ae" },
+        ...res.data.items.map((u) => ({
+          value: u.id,
+          label: `${u.loginName} (${u.displayName})`,
+        })),
+      ]);
+    });
+  }, []);
 
   const fetchLogs = useCallback(
     async (cursor?: string | null) => {
@@ -44,6 +66,7 @@ export function AdminLogsView() {
       setErrMsg(null);
       try {
         const res = await sendExamRequest<{ items: AuditLogRow[]; nextCursor: string | null }>(MSG.LOG_QUERY, {
+          userId: userFilter === "ALL" ? undefined : userFilter,
           result: resultFilter === "ALL" ? undefined : resultFilter,
           action: actionFilter.trim() || undefined,
           from: fromDate || undefined,
@@ -64,7 +87,7 @@ export function AdminLogsView() {
         setLoading(false);
       }
     },
-    [resultFilter, actionFilter, fromDate, toDate]
+    [userFilter, resultFilter, actionFilter, fromDate, toDate]
   );
 
   useEffect(() => {
@@ -184,6 +207,11 @@ export function AdminLogsView() {
 
         <aside className={cardStyles.filterSidebar} aria-label="Bộ lọc log">
           <h2 className={cardStyles.sidebarHeading}>Bộ lọc</h2>
+
+          <div className={cardStyles.sidebarField}>
+            <span className={cardStyles.sidebarLabel}>Người dùng</span>
+            <Dropdown value={userFilter} options={userOptions} onChange={setUserFilter} ariaLabel="Lọc theo người dùng" />
+          </div>
 
           <div className={cardStyles.sidebarField}>
             <span className={cardStyles.sidebarLabel}>Kết quả</span>
