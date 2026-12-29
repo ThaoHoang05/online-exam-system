@@ -1,0 +1,349 @@
+[
+  {
+    "code": "SUBJ-MMT",
+    "name": "Mạng máy tính",
+    "description": "Mô hình phân tầng, HTTP/DNS, TCP/UDP, IPv4/CIDR, định tuyến OSPF/BGP và tầng liên kết dữ liệu.",
+    "chapters": [
+      {
+        "code": "CH-MMT-1",
+        "name": "Chương 1: Tổng quan mạng máy tính",
+        "topics": [
+          { "code": "T-MMT-1-1", "name": "1. Khái niệm cơ bản về mạng máy tính" },
+          { "code": "T-MMT-1-2", "name": "2. Chuyển mạch gói và chuyển mạch kênh" },
+          { "code": "T-MMT-1-3", "name": "3. Độ trễ, thông lượng và kiến trúc phân tầng" }
+        ]
+      },
+      {
+        "code": "CH-MMT-2",
+        "name": "Chương 2: Tầng ứng dụng",
+        "topics": [
+          { "code": "T-MMT-2-1", "name": "1. Mô hình Client-Server và P2P" },
+          { "code": "T-MMT-2-2", "name": "2. Giao thức HTTP và Cookie" },
+          { "code": "T-MMT-2-3", "name": "3. DNS và hệ thống Email (SMTP)" }
+        ]
+      },
+      {
+        "code": "CH-MMT-3",
+        "name": "Chương 3: Tầng giao vận",
+        "topics": [
+          { "code": "T-MMT-3-1", "name": "1. UDP và kiểm tra lỗi Checksum" },
+          { "code": "T-MMT-3-2", "name": "2. Nguyên lý truyền tin cậy (RDT)" },
+          { "code": "T-MMT-3-3", "name": "3. TCP flow control và congestion control" }
+        ]
+      },
+      {
+        "code": "CH-MMT-4",
+        "name": "Chương 4: Tầng mạng (Data Plane)",
+        "topics": [
+          { "code": "T-MMT-4-1", "name": "1. Kiến trúc bộ định tuyến (Router)" },
+          { "code": "T-MMT-4-2", "name": "2. Địa chỉ IPv4 và chia subnet CIDR" },
+          { "code": "T-MMT-4-3", "name": "3. NAT và IPv6" }
+        ]
+      },
+      {
+        "code": "CH-MMT-5",
+        "name": "Chương 5: Tầng mạng (Control Plane)",
+        "topics": [
+          { "code": "T-MMT-5-1", "name": "1. Thuật toán định tuyến Link-State và Distance-Vector" },
+          { "code": "T-MMT-5-2", "name": "2. Định tuyến nội miền OSPF" },
+          { "code": "T-MMT-5-3", "name": "3. Định tuyến liên miền BGP" }
+        ]
+      },
+      {
+        "code": "CH-MMT-6",
+        "name": "Chương 6: Tầng liên kết dữ liệu",
+        "topics": [
+          { "code": "T-MMT-6-1", "name": "1. Phát hiện lỗi (Parity, Checksum, CRC)" },
+          { "code": "T-MMT-6-2", "name": "2. Giao thức đa truy cập (CSMA/CD, CSMA/CA)" },
+          { "code": "T-MMT-6-3", "name": "3. Ethernet, Switch và ARP" }
+        ]
+      }
+    ]
+  },
+  {
+    "code": "SUBJ-CSDL",
+    "name": "Cơ sở dữ liệu",
+    "description": "Mô hình quan hệ, SQL cơ bản & nâng cao, E-R, chuẩn hóa và giao tác ACID.",
+    "chapters": [
+      {
+        "code": "CH-CSDL-1",
+        "name": "Chương 1: Tổng quan & Mô hình quan hệ",
+        "topics": [
+          { "code": "T-CSDL-1-1", "name": "1. Mục tiêu của hệ quản trị CSDL" },
+          { "code": "T-CSDL-1-2", "name": "2. Khóa chính, khóa ngoại và ràng buộc toàn vẹn" },
+          { "code": "T-CSDL-1-3", "name": "3. Đại số quan hệ" }
+        ]
+      },
+      {
+        "code": "CH-CSDL-2",
+        "name": "Chương 2: Ngôn ngữ SQL cơ bản",
+        "topics": [
+          { "code": "T-CSDL-2-1", "name": "1. DDL và DML trong SQL" },
+          { "code": "T-CSDL-2-2", "name": "2. Truy vấn SELECT, WHERE, GROUP BY, HAVING" },
+          { "code": "T-CSDL-2-3", "name": "3. Truy vấn lồng (Subquery) và phép tập hợp" }
+        ]
+      },
+      {
+        "code": "CH-CSDL-3",
+        "name": "Chương 3: SQL nâng cao",
+        "topics": [
+          { "code": "T-CSDL-3-1", "name": "1. Các loại JOIN trong SQL" },
+          { "code": "T-CSDL-3-2", "name": "2. View và Trigger" },
+          { "code": "T-CSDL-3-3", "name": "3. Index và phân quyền cơ bản" }
+        ]
+      },
+      {
+        "code": "CH-CSDL-4",
+        "name": "Chương 4: Thiết kế CSDL & Mô hình E-R",
+        "topics": [
+          { "code": "T-CSDL-4-1", "name": "1. Thực thể, thuộc tính và mối quan hệ" },
+          { "code": "T-CSDL-4-2", "name": "2. Lược đồ E-R và ràng buộc bản số" },
+          { "code": "T-CSDL-4-3", "name": "3. Chuyển đổi E-R sang lược đồ quan hệ" }
+        ]
+      },
+      {
+        "code": "CH-CSDL-5",
+        "name": "Chương 5: Chuẩn hóa dữ liệu",
+        "topics": [
+          { "code": "T-CSDL-5-1", "name": "1. Phụ thuộc hàm và bao đóng" },
+          { "code": "T-CSDL-5-2", "name": "2. Dạng chuẩn 1NF, 2NF, 3NF" },
+          { "code": "T-CSDL-5-3", "name": "3. Dạng chuẩn BCNF và phân rã không mất mát" }
+        ]
+      },
+      {
+        "code": "CH-CSDL-6",
+        "name": "Chương 6: Giao tác & Điều khiển đồng thời",
+        "topics": [
+          { "code": "T-CSDL-6-1", "name": "1. Tính chất ACID và mức cô lập" },
+          { "code": "T-CSDL-6-2", "name": "2. Khóa (Locking) và Deadlock" },
+          { "code": "T-CSDL-6-3", "name": "3. Hệ thống phục hồi (Log-based recovery)" }
+        ]
+      }
+    ]
+  },
+  {
+    "code": "SUBJ-HDH",
+    "name": "Hệ điều hành",
+    "description": "Tiến trình, luồng, lập lịch CPU, đồng bộ hóa, deadlock, bộ nhớ ảo và hệ thống tệp.",
+    "chapters": [
+      {
+        "code": "CH-HDH-1",
+        "name": "Chương 1: Tổng quan & Cấu trúc HĐH",
+        "topics": [
+          { "code": "T-HDH-1-1", "name": "1. Vai trò HĐH, ngắt và chế độ CPU" },
+          { "code": "T-HDH-1-2", "name": "2. Lời gọi hệ thống (System Call)" },
+          { "code": "T-HDH-1-3", "name": "3. Kiến trúc nhân (Monolithic, Microkernel)" }
+        ]
+      },
+      {
+        "code": "CH-HDH-2",
+        "name": "Chương 2: Tiến trình & Luồng",
+        "topics": [
+          { "code": "T-HDH-2-1", "name": "1. Khái niệm tiến trình và PCB" },
+          { "code": "T-HDH-2-2", "name": "2. Giao tiếp liên tiến trình (IPC)" },
+          { "code": "T-HDH-2-3", "name": "3. Luồng (Thread) và đa luồng" }
+        ]
+      },
+      {
+        "code": "CH-HDH-3",
+        "name": "Chương 3: Lập lịch CPU",
+        "topics": [
+          { "code": "T-HDH-3-1", "name": "1. Tiêu chí đánh giá lập lịch CPU" },
+          { "code": "T-HDH-3-2", "name": "2. Thuật toán FCFS, SJF và SRTF" },
+          { "code": "T-HDH-3-3", "name": "3. Round Robin và lập lịch đa mức" }
+        ]
+      },
+      {
+        "code": "CH-HDH-4",
+        "name": "Chương 4: Đồng bộ hóa & Deadlock",
+        "topics": [
+          { "code": "T-HDH-4-1", "name": "1. Miền găng, Mutex và Semaphore" },
+          { "code": "T-HDH-4-2", "name": "2. Bài toán đồng bộ hóa kinh điển" },
+          { "code": "T-HDH-4-3", "name": "3. Điều kiện và xử lý Deadlock" }
+        ]
+      },
+      {
+        "code": "CH-HDH-5",
+        "name": "Chương 5: Quản lý bộ nhớ",
+        "topics": [
+          { "code": "T-HDH-5-1", "name": "1. Phân trang (Paging) và bảng trang" },
+          { "code": "T-HDH-5-2", "name": "2. Bộ nhớ ảo và Demand Paging" },
+          { "code": "T-HDH-5-3", "name": "3. Thuật toán thay trang (FIFO, Optimal, LRU)" }
+        ]
+      },
+      {
+        "code": "CH-HDH-6",
+        "name": "Chương 6: Hệ thống tệp & Lưu trữ",
+        "topics": [
+          { "code": "T-HDH-6-1", "name": "1. Tệp, thư mục và cấu trúc i-node" },
+          { "code": "T-HDH-6-2", "name": "2. Cấp phát khối (Contiguous, Linked, Indexed)" },
+          { "code": "T-HDH-6-3", "name": "3. Lập lịch đĩa và RAID" }
+        ]
+      }
+    ]
+  },
+  {
+    "code": "SUBJ-CTDL",
+    "name": "Cấu trúc dữ liệu & Giải thuật",
+    "description": "Độ phức tạp, cấu trúc tuyến tính, cây/băm, sắp xếp, đồ thị và quy hoạch động.",
+    "chapters": [
+      {
+        "code": "CH-CTDL-1",
+        "name": "Chương 1: Độ phức tạp & Đệ quy",
+        "topics": [
+          { "code": "T-CTDL-1-1", "name": "1. Ký hiệu Big-O, Omega và Theta" },
+          { "code": "T-CTDL-1-2", "name": "2. Đánh giá độ phức tạp vòng lặp" },
+          { "code": "T-CTDL-1-3", "name": "3. Hệ thức truy hồi và định lý thợ" }
+        ]
+      },
+      {
+        "code": "CH-CTDL-2",
+        "name": "Chương 2: Cấu trúc dữ liệu tuyến tính",
+        "topics": [
+          { "code": "T-CTDL-2-1", "name": "1. Mảng và danh sách liên kết" },
+          { "code": "T-CTDL-2-2", "name": "2. Ngăn xếp (Stack)" },
+          { "code": "T-CTDL-2-3", "name": "3. Hàng đợi (Queue) và hàng đợi vòng" }
+        ]
+      },
+      {
+        "code": "CH-CTDL-3",
+        "name": "Chương 3: Cây & Bảng băm",
+        "topics": [
+          { "code": "T-CTDL-3-1", "name": "1. Cây nhị phân và các phép duyệt" },
+          { "code": "T-CTDL-3-2", "name": "2. Cây tìm kiếm nhị phân (BST) và AVL" },
+          { "code": "T-CTDL-3-3", "name": "3. Bảng băm và xử lý đụng độ" }
+        ]
+      },
+      {
+        "code": "CH-CTDL-4",
+        "name": "Chương 4: Sắp xếp & Tìm kiếm",
+        "topics": [
+          { "code": "T-CTDL-4-1", "name": "1. Sắp xếp cơ bản (Bubble, Insertion, Selection)" },
+          { "code": "T-CTDL-4-2", "name": "2. Merge Sort, Quick Sort và Heap Sort" },
+          { "code": "T-CTDL-4-3", "name": "3. Tìm kiếm nhị phân và các biến thể" }
+        ]
+      },
+      {
+        "code": "CH-CTDL-5",
+        "name": "Chương 5: Đồ thị cơ bản",
+        "topics": [
+          { "code": "T-CTDL-5-1", "name": "1. Biểu diễn đồ thị (Ma trận kề, Danh sách kề)" },
+          { "code": "T-CTDL-5-2", "name": "2. Duyệt đồ thị BFS và DFS" },
+          { "code": "T-CTDL-5-3", "name": "3. Sắp xếp Topo và thành phần liên thông" }
+        ]
+      },
+      {
+        "code": "CH-CTDL-6",
+        "name": "Chương 6: Chiến lược thiết kế thuật toán",
+        "topics": [
+          { "code": "T-CTDL-6-1", "name": "1. Tham lam (Greedy, Dijkstra, Kruskal, Prim)" },
+          { "code": "T-CTDL-6-2", "name": "2. Chia để trị (Divide & Conquer)" },
+          { "code": "T-CTDL-6-3", "name": "3. Quy hoạch động (Dynamic Programming)" }
+        ]
+      }
+    ]
+  },
+  {
+    "code": "SUBJ-KTMT",
+    "name": "Kiến trúc máy tính",
+    "description": "Biểu diễn số, mạch logic, tập lệnh RISC-V/MIPS, pipeline và phân cấp bộ nhớ cache.",
+    "chapters": [
+      {
+        "code": "CH-KTMT-1",
+        "name": "Chương 1: Biểu diễn dữ liệu & Hệ đếm",
+        "topics": [
+          { "code": "T-KTMT-1-1", "name": "1. Hệ nhị phân và thập lục phân" },
+          { "code": "T-KTMT-1-2", "name": "2. Số nguyên bù 2 và hiện tượng tràn số" },
+          { "code": "T-KTMT-1-3", "name": "3. Số dấu phẩy động IEEE 754" }
+        ]
+      },
+      {
+        "code": "CH-KTMT-2",
+        "name": "Chương 2: Mạch số & Khối logic",
+        "topics": [
+          { "code": "T-KTMT-2-1", "name": "1. Cổng logic và đại số Boole" },
+          { "code": "T-KTMT-2-2", "name": "2. Bộ cộng, bộ dồn kênh (MUX) và giải mã" },
+          { "code": "T-KTMT-2-3", "name": "3. Flip-Flop, thanh ghi và bộ nhớ cơ bản" }
+        ]
+      },
+      {
+        "code": "CH-KTMT-3",
+        "name": "Chương 3: Tập lệnh (ISA)",
+        "topics": [
+          { "code": "T-KTMT-3-1", "name": "1. Khuôn dạng lệnh và chế độ địa chỉ" },
+          { "code": "T-KTMT-3-2", "name": "2. Lệnh số học, logic và truy cập bộ nhớ" },
+          { "code": "T-KTMT-3-3", "name": "3. Lệnh rẽ nhánh và lời gọi hàm" }
+        ]
+      },
+      {
+        "code": "CH-KTMT-4",
+        "name": "Chương 4: Bộ xử lý & Pipeline",
+        "topics": [
+          { "code": "T-KTMT-4-1", "name": "1. Datapath và Control Unit" },
+          { "code": "T-KTMT-4-2", "name": "2. Nguyên lý 5 tầng Pipeline" },
+          { "code": "T-KTMT-4-3", "name": "3. Data Hazard, Control Hazard và Forwarding" }
+        ]
+      },
+      {
+        "code": "CH-KTMT-5",
+        "name": "Chương 5: Phân cấp bộ nhớ",
+        "topics": [
+          { "code": "T-KTMT-5-1", "name": "1. Nguyên lý cục bộ (Locality)" },
+          { "code": "T-KTMT-5-2", "name": "2. Ánh xạ Cache (Direct, Set-Associative, Fully)" },
+          { "code": "T-KTMT-5-3", "name": "3. Miss rate, Write-through và Write-back" }
+        ]
+      }
+    ]
+  },
+  {
+    "code": "SUBJ-CNPM",
+    "name": "Công nghệ phần mềm",
+    "description": "Quy trình Agile/Scrum, kỹ nghệ yêu cầu, thiết kế UML/SOLID, kiểm thử và bảo trì.",
+    "chapters": [
+      {
+        "code": "CH-CNPM-1",
+        "name": "Chương 1: Quy trình phát triển phần mềm",
+        "topics": [
+          { "code": "T-CNPM-1-1", "name": "1. Mô hình Thác nước (Waterfall) và xoắn ốc" },
+          { "code": "T-CNPM-1-2", "name": "2. Phương pháp Agile và khung Scrum" },
+          { "code": "T-CNPM-1-3", "name": "3. Quản lý phiên bản với Git workflow" }
+        ]
+      },
+      {
+        "code": "CH-CNPM-2",
+        "name": "Chương 2: Kỹ nghệ yêu cầu",
+        "topics": [
+          { "code": "T-CNPM-2-1", "name": "1. Yêu cầu chức năng và phi chức năng" },
+          { "code": "T-CNPM-2-2", "name": "2. Thu thập, phân tích và đặc tả SRS" },
+          { "code": "T-CNPM-2-3", "name": "3. Use Case và User Story" }
+        ]
+      },
+      {
+        "code": "CH-CNPM-3",
+        "name": "Chương 3: Thiết kế phần mềm & UML",
+        "topics": [
+          { "code": "T-CNPM-3-1", "name": "1. Nguyên lý Cohesion, Coupling và SOLID" },
+          { "code": "T-CNPM-3-2", "name": "2. Biểu đồ UML (Class, Sequence, Activity)" },
+          { "code": "T-CNPM-3-3", "name": "3. Các mẫu thiết kế (Design Patterns)" }
+        ]
+      },
+      {
+        "code": "CH-CNPM-4",
+        "name": "Chương 4: Kiểm thử phần mềm",
+        "topics": [
+          { "code": "T-CNPM-4-1", "name": "1. Kiểm thử đơn vị, tích hợp và hệ thống" },
+          { "code": "T-CNPM-4-2", "name": "2. Kiểm thử hộp đen và hộp trắng" },
+          { "code": "T-CNPM-4-3", "name": "3. Bao phủ kiểm thử (Statement/Branch coverage)" }
+        ]
+      },
+      {
+        "code": "CH-CNPM-5",
+        "name": "Chương 5: Quản lý dự án & Bảo trì",
+        "topics": [
+          { "code": "T-CNPM-5-1", "name": "1. Ước lượng nỗ lực, lịch trình và rủi ro" },
+          { "code": "T-CNPM-5-2", "name": "2. Tái cấu trúc (Refactoring) và bảo trì phần mềm" }
+        ]
+      }
+    ]
+  }
+]

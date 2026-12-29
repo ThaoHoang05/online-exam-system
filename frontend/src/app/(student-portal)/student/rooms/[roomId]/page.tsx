@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { PageLoading } from "@/components/ui/PageLoading";
-import { RoomDetailView } from "@/features/student-chii/RoomDetailView";
+import { RoomDetailView } from "@/features/student/RoomDetailView";
 
 export const metadata = { title: "Chi tiết phòng thi" };
 

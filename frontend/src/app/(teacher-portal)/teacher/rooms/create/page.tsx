@@ -1,4 +1,4 @@
-import { TeacherRoomForm } from "@/features/teacher-chii/TeacherRoomForm";
+import { TeacherRoomForm } from "@/features/teacher/TeacherRoomForm";
 
 export const metadata = { title: "Tạo phòng thi" };
 

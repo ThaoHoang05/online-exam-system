@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { PageLoading } from "@/components/ui/PageLoading";
-import { TeacherSubjectDetailView } from "@/features/teacher-chii/TeacherSubjectDetailView";
+import { TeacherSubjectDetailView } from "@/features/teacher/TeacherSubjectDetailView";
 
 export const metadata = { title: "Chi tiết môn học · Giảng viên" };
 
