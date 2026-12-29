@@ -19,7 +19,7 @@ const EXPECTED = {   //           ADMIN     TEACHER      STUDENT
   'question.hide':            ['all',    'own',       NO],
   'question.delete':          ['unused', 'ownUnused', NO],
   'question.viewWithAnswers': [true,     true,        NO],
-  'room.manage':              [NO,       'own',       NO],
+  'room.manage':              ['all',    'own',       NO],
   'room.forceClose':          ['all',    'own',       NO],
   'room.list':                ['all',    'all',       'joinable'],
   'exam.take':                [NO,       NO,          'own'],

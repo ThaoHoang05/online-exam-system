@@ -196,7 +196,7 @@ async function listQuestions(ctx, body) {
   const pattern = `%${q.trim().replace(/[\\%_]/g, '\\$&')}%`;
   const args = [pattern, bank, subjectId, chapterId, topicId, difficulty, authorId, visibility];
   const where = `
-    q.${VALID_Q_SQL}
+    q.${VALID_QUESTION_SQL}
     AND ($1 = '%%' OR q.content_blocks::text ILIKE $1)
     AND ($2::text IS NULL OR q.bank = $2)
     AND ($3::uuid IS NULL OR sb.id = $3)

@@ -45,7 +45,7 @@ async function auditDenied(ctx, conn, { entityType, entityId }) {
 }
 
 /** Kiểm tra quyền rồi chạy lệnh. reply(type, obj) được gọi đúng một lần, trừ khi hàm này ném lỗi. */
-async function dispatch({ auth, pool }, conn, type, body, reply) {
+async function dispatch({ auth, pool, broadcastNotice }, conn, type, body, reply) {
   const denied = await auth.check(conn, type);
   if (denied) return reply(MSG.ERROR, { code: denied });
   if (auth.handles(type)) return auth.handle(conn, type, body, reply);
@@ -59,6 +59,8 @@ async function dispatch({ auth, pool }, conn, type, body, reply) {
   const scope = PERMISSIONS[action][user.role];
   const ctx = {
     user, ip: conn.ip, action, scope, db: pool, transaction: (fn) => inTransaction(pool, fn),
+    // Broadcast NOTICE sau khi transaction nghiệp vụ đã COMMIT.
+    broadcastNotice: (body) => broadcastNotice?.(body),
     // Đẩy một người ra khỏi máy đang dùng, xem accounts.js
     revokeIn: auth.revokeIn, announceRevoked: (revoked) => auth.announce(revoked, conn, user.id),
   };

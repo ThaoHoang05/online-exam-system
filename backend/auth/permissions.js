@@ -19,7 +19,7 @@ const PERMISSIONS = {
   'question.hide':            { ADMIN: 'all',    TEACHER: 'own',       STUDENT: false },
   'question.delete':          { ADMIN: 'unused', TEACHER: 'ownUnused', STUDENT: false },
   'question.viewWithAnswers': { ADMIN: true,     TEACHER: true,        STUDENT: false },
-  'room.manage':              { ADMIN: false,    TEACHER: 'own',       STUDENT: false },
+  'room.manage':              { ADMIN: 'all',    TEACHER: 'own',       STUDENT: false },
   'room.forceClose':          { ADMIN: 'all',    TEACHER: 'own',       STUDENT: false },
   'room.list':                { ADMIN: 'all',    TEACHER: 'all',       STUDENT: 'joinable' },
   'exam.take':                { ADMIN: false,    TEACHER: false,       STUDENT: 'own' },

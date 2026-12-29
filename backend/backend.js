@@ -27,11 +27,14 @@ const { createPool } = require('./db');
 const { createAuth } = require('./auth');
 const registry = require('./auth/registry');
 const { getSettings, loadSettings } = require('./settings');
+const { startRoomScheduler } = require('./room-scheduler');
 // Nạp các file lệnh nghiệp vụ ở đây (mỗi file tự gọi register), ví dụ: require('./rooms');
+require('./attempts');
 require('./accounts');
 require('./logs');
 require('./catalog');
 require('./questions');
+require('./rooms');
 
 const args = process.argv.slice(2);
 const socketArg = args.indexOf('--socket');
@@ -50,6 +53,7 @@ if (!(getSettings().session_idle_minutes > 0)) {
 
 const clients = new Map();   // connId -> conn, xem auth/index.js
 let gateway = null;          // socket tới gateway (chỉ một)
+let stopRoomScheduler = null;
 
 function log(...a) {
   console.log(new Date().toISOString(), ...a);
@@ -73,6 +77,13 @@ function pushTo(connId, type, obj) {
   payload.writeUInt8(type, 8);
   body.copy(payload, 9);
   if (gateway) gateway.write(encodeFrame(MSG.IPC_SEND, 0, payload));
+}
+
+/** Gửi NOTICE tới mọi client đang kết nối. */
+function broadcastNotice(body) {
+  for (const connId of clients.keys()) {
+    pushTo(connId, MSG.NOTICE, body);
+  }
 }
 
 function handleRequest(f) {
@@ -102,7 +113,7 @@ function handleRequest(f) {
 
 async function dispatch(conn, type, body, reply) {
   if (conn.closed) return;
-  if (type !== MSG.ECHO) return registry.dispatch({ auth, pool }, conn, type, body, reply);
+  if (type !== MSG.ECHO) return registry.dispatch({ auth, pool, broadcastNotice }, conn, type, body, reply);
 
   const denied = await auth.check(conn, type);
   if (denied && !TEST_MODE) return reply(MSG.ERROR, { code: denied });
@@ -179,6 +190,15 @@ async function loadFromDatabase() {
 
 async function start() {
   if (process.env.DATABASE_URL) await loadFromDatabase();
+
+  if (!TEST_MODE && process.env.DATABASE_URL) {
+    stopRoomScheduler = startRoomScheduler({
+      pool,
+      broadcastNotice,
+      log,
+    });
+  }
+
   // Xóa file socket cũ còn sót lại từ lần chạy trước, nếu không listen sẽ báo EADDRINUSE
   try { fs.unlinkSync(socketPath); } catch {}
   server.listen(socketPath, onListening);
@@ -194,6 +214,7 @@ start();
 
 function shutdown(sig) {
   log(`received ${sig}, shutting down`);
+  stopRoomScheduler?.();
   server.close();
   if (gateway) gateway.destroy();
   try { fs.unlinkSync(socketPath); } catch {}
