@@ -215,6 +215,12 @@ export function AppHeader({ role }: { role?: UserRole }) {
             >
               Luyện tập
             </Link>
+            <Link
+              href="/student/dashboard"
+              className={`${styles.tab} ${pathname.startsWith("/student/dashboard") ? styles.tabActive : ""}`}
+            >
+              Thống kê
+            </Link>
           </nav>
         )}
 
