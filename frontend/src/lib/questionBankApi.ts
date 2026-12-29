@@ -125,6 +125,7 @@ export async function manageCatalog(payload: {
   parentId?: string | null;
   topicId?: string;
   name?: string;
+  sortOrder?: number;
 }): Promise<void> {
   const res = await sendExamRequest(MSG.CATALOG_MANAGE, payload);
   unwrap(res, "Thao tác danh mục thất bại.");

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/Mascots";
 import cardStyles from "@/features/student/cards.module.css";
@@ -83,6 +83,8 @@ function TablePager({
 
 export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const roomsBasePath = pathname.startsWith("/admin") ? "/admin/rooms" : "/teacher/rooms";
   const [room, setRoom] = useState<RoomDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -363,6 +365,12 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
 
   return (
     <div className={cardStyles.detailWrap}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <Link href={roomsBasePath} className="cute-btn cute-btn-soft">
+          ← Quay lại danh sách phòng
+        </Link>
+      </div>
+
       <div className={cardStyles.detailTabs} role="tablist" aria-label="Quản lý phòng thi">
         <button
           type="button"
@@ -565,7 +573,6 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
                         <th>Họ và tên</th>
                         <th>MSSV</th>
                         <th>Email</th>
-                        <th>Nguồn</th>
                         {isWaiting && <th style={{ width: 100, textAlign: "right" }}>Thao tác</th>}
                       </tr>
                     </thead>
@@ -578,7 +585,6 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
                             <td style={{ fontWeight: 800 }}>{st.fullName}</td>
                             <td>{st.studentCode}</td>
                             <td>{st.email}</td>
-                            <td>{st.addedSource}</td>
                             {isWaiting && (
                               <td style={{ textAlign: "right" }}>
                                 <button

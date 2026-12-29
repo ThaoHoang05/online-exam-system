@@ -1,19 +1,16 @@
 "use client";
 
-import { ChangeEvent, useMemo, useRef, useState } from "react";
-import { LEVEL_LABELS, type DifficultyLevel } from "@/features/student/data";
+import { ChangeEvent, useRef, useState } from "react";
+import { type DifficultyLevel } from "@/features/student/data";
 import { createQuestionsBatch } from "@/lib/questionBankApi";
 import {
   downloadSampleQuestionTemplate,
   parseQuestionFile,
   parseQuestionPastedText,
-  validateQuestionDraft,
   type ParsedQuestionDraft,
 } from "./questionDocParser";
 import type { QuestionBankKind } from "./teacherData";
 import styles from "./teacher.module.css";
-
-const LETTERS = ["A", "B", "C", "D", "E", "F"];
 
 export function QuestionImportModal({
   topicId,
@@ -31,103 +28,80 @@ export function QuestionImportModal({
   const fileRef = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<"file" | "paste">("file");
   const [targetBank, setTargetBank] = useState<QuestionBankKind>(initialBank);
-  const [defaultDiff, setDefaultDiff] = useState<DifficultyLevel>("MEDIUM");
-  const [fileName, setFileName] = useState<string | null>(null);
   const [pasteText, setPasteText] = useState("");
-  const [drafts, setDrafts] = useState<ParsedQuestionDraft[]>([]);
-  const [parsing, setParsing] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [skipped, setSkipped] = useState<ParsedQuestionDraft[]>([]);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [savedCount, setSavedCount] = useState<number | null>(null);
 
-  const validDrafts = useMemo(() => drafts.filter((d) => d.issues.length === 0), [drafts]);
-  const issueCount = drafts.length - validDrafts.length;
+  async function saveScannedQuestions(parsed: ParsedQuestionDraft[]) {
+    if (parsed.length === 0) {
+      setError("Không nhận diện được câu hỏi nào. Hãy kiểm tra định dạng mẫu.");
+      return;
+    }
+
+    const valid = parsed.filter((d) => d.issues.length === 0);
+    const bad = parsed.filter((d) => d.issues.length > 0);
+    setSkipped(bad);
+
+    if (valid.length === 0) {
+      setError(`Đã quét được ${parsed.length} câu nhưng chưa có câu nào hợp lệ (xem lý do bên dưới).`);
+      return;
+    }
+
+    const payload = valid.map((d) => ({
+      topicId,
+      bank: targetBank,
+      difficulty: d.difficulty,
+      contentBlocks: [{ type: "text" as const, value: d.text.trim() }],
+      options: d.options.map((text, idx) => ({ id: `o${idx + 1}`, text: text.trim() })),
+      answerKey: { optionIds: d.correctIndices.map((idx) => `o${idx + 1}`) },
+      explanation: d.explanation.trim() || undefined,
+    }));
+
+    const count = await createQuestionsBatch(payload);
+    setSavedCount(count);
+    if (bad.length === 0) {
+      onImported(count);
+    }
+  }
 
   async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
     setError(null);
-    setParsing(true);
+    setSkipped([]);
+    setSavedCount(null);
+    setBusy(true);
     try {
-      const parsed = await parseQuestionFile(file, defaultDiff);
-      if (parsed.length === 0) {
-        setError("Không nhận diện được câu hỏi nào trong file. Hãy kiểm tra định dạng mẫu.");
-        setDrafts([]);
-        return;
-      }
-      setFileName(file.name);
-      setDrafts(parsed);
+      // Mặc định độ khó EASY ("Dễ") theo yêu cầu; GV cần sửa câu nào sẽ bấm Sửa trên popup của câu đó.
+      const defaultDifficulty: DifficultyLevel = "EASY";
+      const parsed = await parseQuestionFile(file, defaultDifficulty);
+      await saveScannedQuestions(parsed);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể đọc file đề.");
-      setDrafts([]);
+      setError(err instanceof Error ? err.message : "Không thể đọc hoặc lưu file đề.");
     } finally {
-      setParsing(false);
+      setBusy(false);
     }
   }
 
-  function handleParsePaste() {
+  async function handlePasteImport() {
     setError(null);
+    setSkipped([]);
+    setSavedCount(null);
     if (!pasteText.trim()) {
       setError("Vui lòng dán nội dung câu hỏi trước.");
       return;
     }
-    const parsed = parseQuestionPastedText(pasteText, defaultDiff);
-    if (parsed.length === 0) {
-      setError("Không nhận diện được câu hỏi nào. Hãy thử theo định dạng mẫu bên dưới.");
-      setDrafts([]);
-      return;
-    }
-    setFileName("Văn bản đã dán");
-    setDrafts(parsed);
-  }
-
-  function updateDraft(id: string, updater: (d: ParsedQuestionDraft) => ParsedQuestionDraft) {
-    setDrafts((prev) =>
-      prev.map((d) => {
-        if (d.id !== id) return d;
-        const next = updater(d);
-        return { ...next, issues: validateQuestionDraft(next) };
-      })
-    );
-  }
-
-  function toggleCorrect(id: string, optIdx: number) {
-    updateDraft(id, (d) => {
-      const exists = d.correctIndices.includes(optIdx);
-      const next = exists
-        ? d.correctIndices.filter((i) => i !== optIdx)
-        : [...d.correctIndices, optIdx].sort((a, b) => a - b);
-      return { ...d, correctIndices: next, sourceHint: "Chỉnh tay" };
-    });
-  }
-
-  function removeDraft(id: string) {
-    setDrafts((prev) => prev.filter((d) => d.id !== id));
-  }
-
-  async function handleSaveAll() {
-    if (validDrafts.length === 0) {
-      setError("Chưa có câu hỏi hợp lệ nào để lưu.");
-      return;
-    }
-    setSaving(true);
-    setError(null);
+    setBusy(true);
     try {
-      const payload = validDrafts.map((d) => ({
-        topicId,
-        bank: targetBank,
-        difficulty: d.difficulty,
-        contentBlocks: [{ type: "text" as const, value: d.text.trim() }],
-        options: d.options.map((text, idx) => ({ id: `o${idx + 1}`, text: text.trim() })),
-        answerKey: { optionIds: d.correctIndices.map((idx) => `o${idx + 1}`) },
-        explanation: d.explanation.trim() || undefined,
-      }));
-      const count = await createQuestionsBatch(payload);
-      onImported(count);
+      const parsed = parseQuestionPastedText(pasteText, "EASY");
+      await saveScannedQuestions(parsed);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Lưu câu hỏi vào ngân hàng thất bại.");
+      setError(err instanceof Error ? err.message : "Không thể phân tích hoặc lưu nội dung.");
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   }
 
@@ -146,56 +120,48 @@ export function QuestionImportModal({
         padding: 16,
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget && !saving) onClose();
+        if (e.target === e.currentTarget && !busy) {
+          if (savedCount && savedCount > 0) onImported(savedCount);
+          else onClose();
+        }
       }}
     >
       <div
         className={`${styles.formCard} animate-pop`}
-        style={{ width: "100%", maxWidth: 920, maxHeight: "90dvh", overflowY: "auto", gap: 14 }}
+        style={{ width: "100%", maxWidth: 640, maxHeight: "90dvh", overflowY: "auto", gap: 14 }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
           <div>
-            <h2 style={{ margin: 0, fontSize: "1.24rem", fontWeight: 900 }}>
+            <h2 style={{ margin: 0, fontSize: "1.22rem", fontWeight: 900 }}>
               Nhập câu hỏi nhanh từ Word / PDF
             </h2>
             <div style={{ fontSize: "0.88rem", fontWeight: 700, color: "var(--ink-muted)" }}>
-              Chủ đề đích: <strong>{topicName}</strong>
+              Chủ đề: <strong>{topicName}</strong> · Mặc định lưu mức độ <strong>Dễ</strong>
             </div>
           </div>
-          <button type="button" className={styles.smallBtn} onClick={onClose} disabled={saving}>
+          <button
+            type="button"
+            className={styles.smallBtn}
+            onClick={() => (savedCount && savedCount > 0 ? onImported(savedCount) : onClose())}
+            disabled={busy}
+          >
             ✕ Đóng
           </button>
         </div>
 
-        {/* Config bar */}
-        <div className={styles.formGrid2}>
-          <label className={styles.field}>
-            <span className={styles.label}>Kho lưu câu hỏi</span>
-            <select
-              className={styles.select}
-              value={targetBank}
-              onChange={(e) => setTargetBank(e.target.value as QuestionBankKind)}
-            >
-              <option value="EXAM">Ngân hàng Đề thi (Riêng tư)</option>
-              <option value="PRACTICE">Ngân hàng Luyện tập (Công khai SV)</option>
-            </select>
-          </label>
+        <label className={styles.field}>
+          <span className={styles.label}>Kho lưu câu hỏi</span>
+          <select
+            className={styles.select}
+            value={targetBank}
+            onChange={(e) => setTargetBank(e.target.value as QuestionBankKind)}
+            disabled={busy}
+          >
+            <option value="EXAM">Ngân hàng Đề thi (riêng tư)</option>
+            <option value="PRACTICE">Ngân hàng Luyện tập (công khai SV)</option>
+          </select>
+        </label>
 
-          <label className={styles.field}>
-            <span className={styles.label}>Độ khó mặc định (nếu file không ghi nhãn)</span>
-            <select
-              className={styles.select}
-              value={defaultDiff}
-              onChange={(e) => setDefaultDiff(e.target.value as DifficultyLevel)}
-            >
-              <option value="EASY">Dễ (EASY)</option>
-              <option value="MEDIUM">Trung bình (MEDIUM)</option>
-              <option value="HARD">Khó (HARD)</option>
-            </select>
-          </label>
-        </div>
-
-        {/* Source tabs */}
         <div className={styles.excelBox} style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
             <div style={{ display: "inline-flex", gap: 8 }}>
@@ -203,6 +169,7 @@ export function QuestionImportModal({
                 type="button"
                 className={`${styles.smallBtn} ${tab === "file" ? styles.smallBtnBlue : ""}`}
                 onClick={() => setTab("file")}
+                disabled={busy}
               >
                 Chọn file (.docx / .pdf / .txt)
               </button>
@@ -210,6 +177,7 @@ export function QuestionImportModal({
                 type="button"
                 className={`${styles.smallBtn} ${tab === "paste" ? styles.smallBtnBlue : ""}`}
                 onClick={() => setTab("paste")}
+                disabled={busy}
               >
                 Dán văn bản
               </button>
@@ -220,7 +188,7 @@ export function QuestionImportModal({
           </div>
 
           {tab === "file" ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <input
                 ref={fileRef}
                 type="file"
@@ -230,38 +198,46 @@ export function QuestionImportModal({
               />
               <button
                 type="button"
-                className="cute-btn cute-btn-blue"
-                disabled={parsing}
+                className="cute-btn cute-btn-primary"
+                disabled={busy}
                 onClick={() => fileRef.current?.click()}
+                style={{ alignSelf: "flex-start" }}
               >
-                {parsing ? "Đang đọc file..." : "Chọn file Word / PDF / TXT"}
+                {busy ? "Đang quét & lưu..." : "Chọn file để quét và lưu ngay"}
               </button>
-              {fileName && (
-                <span style={{ fontWeight: 800, color: "#1d7a52" }}>
-                  Đã đọc: {fileName} ({drafts.length} câu)
-                </span>
-              )}
               <span style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--ink-muted)" }}>
-                Word <code>.docx</code> tự nhận diện gạch chân / tô màu / in đậm / dòng <code>Đáp án:</code> / dấu <code>*</code>. PDF dạng text cần dòng <code>Đáp án:</code> hoặc tick tay bên dưới.
+                Quét được câu nào hợp lệ sẽ lưu thẳng vào chủ đề (mặc định độ khó <strong>Dễ</strong>). Cần chỉnh câu nào thì bấm <strong>Sửa</strong> trên pop-up của câu đó.
               </span>
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <textarea
                 className={styles.textarea}
-                style={{ minHeight: 130 }}
+                style={{ minHeight: 150 }}
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
-                placeholder={"Câu 1: [Dễ] Nội dung câu hỏi...\nA. Lựa chọn 1\n*B. Lựa chọn 2\nC. Lựa chọn 3\nD. Lựa chọn 4\nĐáp án: B"}
+                placeholder={"Câu 1: Nội dung câu hỏi...\nA. Lựa chọn 1\n*B. Lựa chọn 2\nC. Lựa chọn 3\nD. Lựa chọn 4\nĐáp án: B"}
+                disabled={busy}
               />
               <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                <button type="button" className="cute-btn cute-btn-blue" onClick={handleParsePaste}>
-                  Phân tích nội dung
+                <button
+                  type="button"
+                  className="cute-btn cute-btn-primary"
+                  disabled={busy}
+                  onClick={() => void handlePasteImport()}
+                >
+                  {busy ? "Đang quét & lưu..." : "Quét và lưu ngay"}
                 </button>
               </div>
             </div>
           )}
         </div>
+
+        {savedCount !== null && savedCount > 0 && (
+          <div className={styles.alertSuccess}>
+            ✓ Đã lưu thẳng <strong>{savedCount} câu hỏi</strong> vào chủ đề!
+          </div>
+        )}
 
         {error && (
           <div className={styles.alertWarn} role="alert">
@@ -269,117 +245,29 @@ export function QuestionImportModal({
           </div>
         )}
 
-        {/* Preview & quick-fix list */}
-        {drafts.length > 0 && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-              <div style={{ fontWeight: 900, fontSize: "1rem" }}>
-                Xem trước: <span style={{ color: "#1d7a52" }}>{validDrafts.length} câu hợp lệ</span>
-                {issueCount > 0 && (
-                  <span style={{ color: "#b93b4b" }}> · {issueCount} câu cần bổ sung</span>
-                )}
-              </div>
-              <span style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--ink-muted)" }}>
-                Click vào chữ cái A–F để chọn/đổi đáp án đúng ngay tại đây.
-              </span>
+        {skipped.length > 0 && (
+          <div className={styles.previewBox} style={{ background: "var(--danger-soft)", borderColor: "#f2adb6" }}>
+            <div style={{ fontWeight: 900, color: "#a93241" }}>
+              Bỏ qua {skipped.length} câu chưa hợp lệ:
             </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: 360, overflowY: "auto", paddingRight: 4 }}>
-              {drafts.map((d, idx) => {
-                const hasIssue = d.issues.length > 0;
-                return (
-                  <div
-                    key={d.id}
-                    style={{
-                      padding: 12,
-                      borderRadius: 14,
-                      background: hasIssue ? "#fff6f7" : "var(--bg-cream)",
-                      border: `1.5px solid ${hasIssue ? "#e78995" : "var(--border)"}`,
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 8,
-                    }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                      <div style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <strong>Câu #{idx + 1}</strong>
-                        <select
-                          className={styles.select}
-                          style={{ padding: "3px 8px", fontSize: "0.82rem" }}
-                          value={d.difficulty}
-                          onChange={(e) => updateDraft(d.id, (cur) => ({ ...cur, difficulty: e.target.value as DifficultyLevel }))}
-                        >
-                          <option value="EASY">{LEVEL_LABELS.EASY}</option>
-                          <option value="MEDIUM">{LEVEL_LABELS.MEDIUM}</option>
-                          <option value="HARD">{LEVEL_LABELS.HARD}</option>
-                        </select>
-                        {d.sourceHint && (
-                          <span className="cute-badge" style={{ background: "#e9f7fd", color: "#1e6f91", borderColor: "#9fd6ee", fontSize: "0.76rem" }}>
-                            {d.sourceHint}
-                          </span>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        className={`${styles.smallBtn} ${styles.smallBtnDanger}`}
-                        onClick={() => removeDraft(d.id)}
-                      >
-                        Bỏ câu
-                      </button>
-                    </div>
-
-                    <div style={{ fontWeight: 700, fontSize: "0.94rem", whiteSpace: "pre-wrap" }}>{d.text}</div>
-
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 6 }}>
-                      {d.options.map((opt, oi) => {
-                        const isCorrect = d.correctIndices.includes(oi);
-                        return (
-                          <button
-                            key={oi}
-                            type="button"
-                            onClick={() => toggleCorrect(d.id, oi)}
-                            style={{
-                              textAlign: "left",
-                              padding: "6px 10px",
-                              borderRadius: 10,
-                              border: `1.5px solid ${isCorrect ? "#2f9e71" : "var(--border)"}`,
-                              background: isCorrect ? "#e9faf2" : "#fff",
-                              fontWeight: isCorrect ? 800 : 600,
-                              fontSize: "0.86rem",
-                              cursor: "pointer",
-                            }}
-                          >
-                            <strong>{LETTERS[oi] ?? oi + 1}.</strong> {opt} {isCorrect ? "✓" : ""}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {hasIssue && (
-                      <div style={{ fontSize: "0.82rem", fontWeight: 800, color: "#b93b4b" }}>
-                        ⚠ {d.issues.join(" · ")}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+            <ul style={{ margin: 0, paddingLeft: 20, color: "#a93241", fontWeight: 700, fontSize: "0.86rem", maxHeight: 160, overflowY: "auto" }}>
+              {skipped.map((d, i) => (
+                <li key={i}>
+                  <strong>Câu #{d.index}:</strong> {d.text.slice(0, 60) || "(trống)"} — {d.issues.join(", ")}
+                </li>
+              ))}
+            </ul>
+            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="cute-btn cute-btn-blue"
+                onClick={() => (savedCount && savedCount > 0 ? onImported(savedCount) : onClose())}
+              >
+                Đóng &amp; làm mới danh sách
+              </button>
             </div>
           </div>
         )}
-
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
-          <button type="button" className="cute-btn cute-btn-soft" disabled={saving} onClick={onClose}>
-            Hủy
-          </button>
-          <button
-            type="button"
-            className="cute-btn cute-btn-primary"
-            disabled={saving || validDrafts.length === 0}
-            onClick={() => void handleSaveAll()}
-          >
-            {saving ? "Đang lưu..." : `Lưu ${validDrafts.length} câu hỏi hợp lệ`}
-          </button>
-        </div>
       </div>
     </div>
   );

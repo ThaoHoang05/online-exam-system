@@ -18,6 +18,12 @@ import {
   type CatalogSubject,
   type QuestionItem,
 } from "@/lib/questionBankApi";
+import { SubjectEditModal } from "./SubjectEditModal";
+
+const BANK_OPTIONS: DropdownOption<QuestionBankKind>[] = [
+  { value: "EXAM", label: "Kho Đề thi", dotColor: "#ff8fae" },
+  { value: "PRACTICE", label: "Kho Luyện tập", dotColor: "#2f96cc" },
+];
 
 const LEVEL_OPTIONS: DropdownOption<"ALL" | DifficultyLevel>[] = [
   { value: "ALL", label: "Tất cả mức độ", dotColor: "#c9b5ae" },
@@ -41,14 +47,12 @@ export function AdminCatalogView() {
   const [toast, setToast] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
-  // Catalog CRUD state
+  // Catalog state: ALL subjects collapsed by default
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [newSubjectName, setNewSubjectName] = useState("");
-  const [addingChapterFor, setAddingChapterFor] = useState<string | null>(null);
-  const [newChapterName, setNewChapterName] = useState("");
-  const [addingTopicFor, setAddingTopicFor] = useState<string | null>(null);
-  const [newTopicName, setNewTopicName] = useState("");
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameValue, setRenameValue] = useState("");
+  const [editingSubjectId, setEditingSubjectId] = useState<string | null>(null);
+  const [confirmDeleteSubject, setConfirmDeleteSubject] = useState<CatalogSubject | null>(null);
+  const [deletingSubject, setDeletingSubject] = useState(false);
 
   // Question moderation state (FR-01, FR-11, FR-12)
   const [qItems, setQItems] = useState<QuestionItem[]>([]);
@@ -130,59 +134,20 @@ export function AdminCatalogView() {
     }
   }
 
-  async function handleCreateChapter(e: FormEvent, subjectId: string) {
-    e.preventDefault();
-    if (!newChapterName.trim()) return;
+  async function executeDeleteSubject() {
+    if (!confirmDeleteSubject || deletingSubject) return;
+    setDeletingSubject(true);
     setErrMsg(null);
     try {
-      await manageCatalog({ op: "create", kind: "CHAPTER", parentId: subjectId, name: newChapterName.trim() });
-      setNewChapterName("");
-      setAddingChapterFor(null);
-      notify("Đã thêm chương mới.");
+      await manageCatalog({ op: "delete", topicId: confirmDeleteSubject.id });
+      notify(`Đã xóa môn học "${confirmDeleteSubject.name}".`);
+      setConfirmDeleteSubject(null);
       await refreshCatalog();
     } catch (e) {
-      setErrMsg(e instanceof Error ? e.message : "Không thể thêm chương.");
-    }
-  }
-
-  async function handleCreateTopic(e: FormEvent, chapterId: string) {
-    e.preventDefault();
-    if (!newTopicName.trim()) return;
-    setErrMsg(null);
-    try {
-      await manageCatalog({ op: "create", kind: "TOPIC", parentId: chapterId, name: newTopicName.trim() });
-      setNewTopicName("");
-      setAddingTopicFor(null);
-      notify("Đã thêm chủ đề mới.");
-      await refreshCatalog();
-    } catch (e) {
-      setErrMsg(e instanceof Error ? e.message : "Không thể thêm chủ đề.");
-    }
-  }
-
-  async function handleRename(e: FormEvent, topicId: string) {
-    e.preventDefault();
-    if (!renameValue.trim()) return;
-    setErrMsg(null);
-    try {
-      await manageCatalog({ op: "update", topicId, name: renameValue.trim() });
-      setRenamingId(null);
-      setRenameValue("");
-      notify("Đã đổi tên danh mục.");
-      await refreshCatalog();
-    } catch (e) {
-      setErrMsg(e instanceof Error ? e.message : "Không thể đổi tên.");
-    }
-  }
-
-  async function handleDeleteNode(topicId: string, label: string) {
-    setErrMsg(null);
-    try {
-      await manageCatalog({ op: "delete", topicId });
-      notify(`Đã xóa "${label}".`);
-      await refreshCatalog();
-    } catch (e) {
-      setErrMsg(e instanceof Error ? e.message : "Không thể xóa mục đang được sử dụng.");
+      setErrMsg(e instanceof Error ? e.message : "Không thể xóa môn học đang được sử dụng.");
+      setConfirmDeleteSubject(null);
+    } finally {
+      setDeletingSubject(false);
     }
   }
 
@@ -213,6 +178,11 @@ export function AdminCatalogView() {
     }
   }
 
+  const editingSubject = useMemo(
+    () => (editingSubjectId ? subjects.find((s) => s.id === editingSubjectId) ?? null : null),
+    [editingSubjectId, subjects]
+  );
+
   const subjectOptions: DropdownOption<string>[] = useMemo(
     () => [
       { value: "ALL", label: "Tất cả môn học", dotColor: "#c9b5ae" },
@@ -238,44 +208,25 @@ export function AdminCatalogView() {
         <UsaBunny size={52} />
       </div>
 
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-        <div className={cardStyles.detailTabs} role="tablist" aria-label="Chức năng quản trị ngân hàng đề">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "CATALOG"}
-            onClick={() => setTab("CATALOG")}
-            className={`${cardStyles.detailTab} ${tab === "CATALOG" ? cardStyles.detailTabActive : ""}`}
-          >
-            Cây danh mục (Môn · Chương · Chủ đề)
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "QUESTIONS"}
-            onClick={() => setTab("QUESTIONS")}
-            className={`${cardStyles.detailTab} ${cardStyles.detailTabBlue} ${tab === "QUESTIONS" ? cardStyles.detailTabActiveBlue : ""}`}
-          >
-            Kiểm duyệt câu hỏi
-          </button>
-        </div>
-
-        <div style={{ display: "flex", gap: 8 }}>
-          <button
-            type="button"
-            className={`${tStyles.smallBtn} ${bank === "EXAM" ? tStyles.smallBtnBlue : ""}`}
-            onClick={() => setBank("EXAM")}
-          >
-            Kho Đề thi
-          </button>
-          <button
-            type="button"
-            className={`${tStyles.smallBtn} ${bank === "PRACTICE" ? tStyles.smallBtnBlue : ""}`}
-            onClick={() => setBank("PRACTICE")}
-          >
-            Kho Luyện tập
-          </button>
-        </div>
+      <div className={cardStyles.detailTabs} role="tablist" aria-label="Chức năng quản trị ngân hàng đề">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "CATALOG"}
+          onClick={() => setTab("CATALOG")}
+          className={`${cardStyles.detailTab} ${tab === "CATALOG" ? cardStyles.detailTabActive : ""}`}
+        >
+          Danh mục
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "QUESTIONS"}
+          onClick={() => setTab("QUESTIONS")}
+          className={`${cardStyles.detailTab} ${cardStyles.detailTabBlue} ${tab === "QUESTIONS" ? cardStyles.detailTabActiveBlue : ""}`}
+        >
+          Kiểm duyệt câu hỏi
+        </button>
       </div>
 
       {toast && <div className={tStyles.alertSuccess}>{toast}</div>}
@@ -286,11 +237,11 @@ export function AdminCatalogView() {
       )}
 
       {tab === "CATALOG" ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-          <form onSubmit={handleCreateSubject} className={tStyles.formCard} style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <form onSubmit={handleCreateSubject} className={tStyles.formCard} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 16 }}>
             <input
               className={tStyles.input}
-              style={{ flex: 1, minWidth: 260 }}
+              style={{ flex: 1 }}
               value={newSubjectName}
               onChange={(e) => setNewSubjectName(e.target.value)}
               placeholder="Tên môn học mới..."
@@ -303,235 +254,156 @@ export function AdminCatalogView() {
           {loading ? (
             <div className={cardStyles.emptyState}>
               <ChiiBear size={60} mood="study" />
-              <p style={{ margin: 0 }}>Đang tải cây danh mục...</p>
+              <p style={{ margin: 0 }}>Đang tải danh mục...</p>
             </div>
           ) : subjects.length === 0 ? (
             <div className={cardStyles.emptyState}>
-              <ChiiBear size={60} mood="sleepy" />
+              <ChiiBear size={64} mood="sleepy" />
               <p style={{ margin: 0 }}>Chưa có môn học nào.</p>
             </div>
           ) : (
-            subjects.map((subj) => (
-              <section key={subj.id} className={tStyles.formCard} style={{ gap: 14 }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-                  <div>
-                    {renamingId === subj.id ? (
-                      <form onSubmit={(e) => void handleRename(e, subj.id)} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                        <input
-                          className={tStyles.input}
-                          value={renameValue}
-                          onChange={(e) => setRenameValue(e.target.value)}
-                        />
-                        <button type="submit" className={`${tStyles.smallBtn} ${tStyles.smallBtnBlue}`}>Lưu</button>
-                        <button type="button" className={tStyles.smallBtn} onClick={() => setRenamingId(null)}>Hủy</button>
-                      </form>
-                    ) : (
-                      <h2 style={{ margin: 0, fontSize: "1.22rem", fontWeight: 900 }}>
-                        {subj.name}{" "}
-                        <span style={{ fontSize: "0.88rem", fontWeight: 700, color: "var(--ink-muted)" }}>
-                          ({subj.counts.visible.total} câu hiển thị · {subj.roomCount} phòng)
-                        </span>
-                      </h2>
-                    )}
-                  </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {subjects.map((subject) => {
+                const isOpen = Boolean(expandedIds[subject.id]);
+                return (
+                  <section
+                    key={subject.id}
+                    className={tStyles.formCard}
+                    style={{ padding: 18, gap: isOpen ? 14 : 0 }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        onClick={() =>
+                          setExpandedIds((prev) => ({ ...prev, [subject.id]: !prev[subject.id] }))
+                        }
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 10,
+                          background: "transparent",
+                          border: "none",
+                          padding: 0,
+                          cursor: "pointer",
+                          textAlign: "left",
+                          flex: 1,
+                          minWidth: 200,
+                        }}
+                      >
+                        <svg
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="#76635b"
+                          strokeWidth="2.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          style={{
+                            transform: isOpen ? "rotate(90deg)" : "rotate(0deg)",
+                            transition: "transform 0.16s ease",
+                            flexShrink: 0,
+                          }}
+                          aria-hidden="true"
+                        >
+                          <polyline points="9 18 15 12 9 6" />
+                        </svg>
+                        <div>
+                          <div style={{ fontWeight: 900, fontSize: "1.18rem", color: "var(--ink)" }}>
+                            {subject.name}
+                          </div>
+                          <div style={{ fontSize: "0.88rem", fontWeight: 700, color: "var(--ink-muted)" }}>
+                            {subject.chapters.length} chương · {subject.counts.visible.total} câu hiển thị · {subject.roomCount} phòng
+                          </div>
+                        </div>
+                      </button>
 
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      className={`${tStyles.smallBtn} ${tStyles.smallBtnBlue}`}
-                      onClick={() => {
-                        setAddingChapterFor(subj.id);
-                        setNewChapterName("");
-                      }}
-                    >
-                      + Thêm chương
-                    </button>
-                    <button
-                      type="button"
-                      className={tStyles.smallBtn}
-                      onClick={() => {
-                        setRenamingId(subj.id);
-                        setRenameValue(subj.name);
-                      }}
-                    >
-                      Đổi tên
-                    </button>
-                    <button
-                      type="button"
-                      className={`${tStyles.smallBtn} ${tStyles.smallBtnDanger}`}
-                      onClick={() => void handleDeleteNode(subj.id, subj.name)}
-                    >
-                      Xóa
-                    </button>
-                  </div>
-                </div>
-
-                {addingChapterFor === subj.id && (
-                  <form onSubmit={(e) => void handleCreateChapter(e, subj.id)} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <input
-                      className={tStyles.input}
-                      style={{ flex: 1, minWidth: 240 }}
-                      value={newChapterName}
-                      onChange={(e) => setNewChapterName(e.target.value)}
-                      placeholder="Tên chương mới..."
-                    />
-                    <button type="submit" className={`${tStyles.smallBtn} ${tStyles.smallBtnBlue}`}>Lưu chương</button>
-                    <button type="button" className={tStyles.smallBtn} onClick={() => setAddingChapterFor(null)}>Hủy</button>
-                  </form>
-                )}
-
-                <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingLeft: 14 }}>
-                  {subj.chapters.map((ch) => (
-                    <div
-                      key={ch.id}
-                      style={{
-                        padding: "12px 14px",
-                        borderRadius: 14,
-                        background: "var(--bg-cream)",
-                        border: "1.5px solid var(--border)",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 8,
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-                        {renamingId === ch.id ? (
-                          <form onSubmit={(e) => void handleRename(e, ch.id)} style={{ display: "flex", gap: 8 }}>
-                            <input
-                              className={tStyles.input}
-                              value={renameValue}
-                              onChange={(e) => setRenameValue(e.target.value)}
-                            />
-                            <button type="submit" className={`${tStyles.smallBtn} ${tStyles.smallBtnBlue}`}>Lưu</button>
-                            <button type="button" className={tStyles.smallBtn} onClick={() => setRenamingId(null)}>Hủy</button>
-                          </form>
-                        ) : (
-                          <strong>
-                            {ch.name}{" "}
-                            <span style={{ fontSize: "0.84rem", color: "var(--ink-muted)", fontWeight: 700 }}>
-                              ({ch.counts.visible.total} câu)
-                            </span>
-                          </strong>
-                        )}
-
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {isOpen && (
+                        <div style={{ display: "inline-flex", gap: 8 }}>
                           <button
                             type="button"
                             className={`${tStyles.smallBtn} ${tStyles.smallBtnBlue}`}
-                            onClick={() => {
-                              setAddingTopicFor(ch.id);
-                              setNewTopicName("");
-                            }}
+                            onClick={() => setEditingSubjectId(subject.id)}
                           >
-                            + Thêm chủ đề
-                          </button>
-                          <button
-                            type="button"
-                            className={tStyles.smallBtn}
-                            onClick={() => {
-                              setRenamingId(ch.id);
-                              setRenameValue(ch.name);
-                            }}
-                          >
-                            Đổi tên
+                            Sửa
                           </button>
                           <button
                             type="button"
                             className={`${tStyles.smallBtn} ${tStyles.smallBtnDanger}`}
-                            onClick={() => void handleDeleteNode(ch.id, ch.name)}
+                            onClick={() => setConfirmDeleteSubject(subject)}
                           >
                             Xóa
                           </button>
                         </div>
-                      </div>
-
-                      {addingTopicFor === ch.id && (
-                        <form onSubmit={(e) => void handleCreateTopic(e, ch.id)} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                          <input
-                            className={tStyles.input}
-                            style={{ flex: 1, minWidth: 220 }}
-                            value={newTopicName}
-                            onChange={(e) => setNewTopicName(e.target.value)}
-                            placeholder="Tên chủ đề mới..."
-                          />
-                          <button type="submit" className={`${tStyles.smallBtn} ${tStyles.smallBtnBlue}`}>Lưu chủ đề</button>
-                          <button type="button" className={tStyles.smallBtn} onClick={() => setAddingTopicFor(null)}>Hủy</button>
-                        </form>
                       )}
-
-                      <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingLeft: 14 }}>
-                        {ch.topics.map((tp) => (
-                          <div
-                            key={tp.id}
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 8,
-                              flexWrap: "wrap",
-                              padding: "6px 10px",
-                              borderRadius: 10,
-                              background: "#fff",
-                              border: "1px solid var(--border)",
-                            }}
-                          >
-                            {renamingId === tp.id ? (
-                              <form onSubmit={(e) => void handleRename(e, tp.id)} style={{ display: "flex", gap: 8 }}>
-                                <input
-                                  className={tStyles.input}
-                                  value={renameValue}
-                                  onChange={(e) => setRenameValue(e.target.value)}
-                                />
-                                <button type="submit" className={`${tStyles.smallBtn} ${tStyles.smallBtnBlue}`}>Lưu</button>
-                                <button type="button" className={tStyles.smallBtn} onClick={() => setRenamingId(null)}>Hủy</button>
-                              </form>
-                            ) : (
-                              <span>
-                                {tp.name}{" "}
-                                <span style={{ fontSize: "0.82rem", color: "var(--ink-muted)", fontWeight: 700 }}>
-                                  (Hiện: {tp.counts.visible.total} · Ẩn: {tp.counts.hidden.total})
-                                </span>
-                              </span>
-                            )}
-                            <div style={{ display: "flex", gap: 6 }}>
-                              <button
-                                type="button"
-                                className={tStyles.smallBtn}
-                                onClick={() => {
-                                  setRenamingId(tp.id);
-                                  setRenameValue(tp.name);
-                                }}
-                              >
-                                Đổi tên
-                              </button>
-                              <button
-                                type="button"
-                                className={`${tStyles.smallBtn} ${tStyles.smallBtnDanger}`}
-                                onClick={() => void handleDeleteNode(tp.id, tp.name)}
-                              >
-                                Xóa
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
                     </div>
-                  ))}
-                </div>
-              </section>
-            ))
+
+                    {isOpen && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 4 }}>
+                        {subject.chapters.length === 0 ? (
+                          <p style={{ margin: 0, color: "var(--ink-muted)", fontWeight: 700, fontSize: "0.92rem" }}>
+                            Môn học này chưa có chương nào. Nhấn <strong>Sửa</strong> để thêm chương.
+                          </p>
+                        ) : (
+                          subject.chapters.map((ch) => (
+                            <div
+                              key={ch.id}
+                              style={{
+                                borderRadius: 14,
+                                background: "#fcf8f4",
+                                border: "1.5px solid #eadfd8",
+                                padding: "12px 16px",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 8,
+                              }}
+                            >
+                              <div style={{ fontWeight: 900, fontSize: "1rem", color: "var(--ink)" }}>
+                                {ch.name}{" "}
+                                <span style={{ color: "var(--ink-muted)", fontWeight: 700, fontSize: "0.88rem" }}>
+                                  ({ch.counts.visible.total} câu)
+                                </span>
+                              </div>
+                              <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingLeft: 14 }}>
+                                {ch.topics.map((tp) => (
+                                  <div
+                                    key={tp.id}
+                                    style={{
+                                      display: "flex",
+                                      justifyContent: "space-between",
+                                      alignItems: "center",
+                                      padding: "7px 12px",
+                                      borderRadius: 10,
+                                      background: "#fff",
+                                      border: "1px solid #ece1da",
+                                      fontSize: "0.92rem",
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    <span>{tp.name}</span>
+                                    <span style={{ color: "var(--ink-muted)", fontSize: "0.86rem", whiteSpace: "nowrap" }}>
+                                      {tp.counts.visible.total} câu
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
           )}
         </div>
       ) : (
         <div className={cardStyles.contentLayout}>
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-              <span style={{ fontWeight: 800 }}>Tổng: {qTotal} câu khớp bộ lọc</span>
-              {totalPages > 1 && (
-                <span style={{ fontSize: "0.9rem", fontWeight: 700, color: "var(--ink-muted)" }}>
-                  Trang {qPage} / {totalPages}
-                </span>
-              )}
+            <div style={{ fontWeight: 800, color: "var(--ink)" }}>
+              Tổng: {qTotal} câu hỏi ({bank === "EXAM" ? "Kho Đề thi" : "Kho Luyện tập"})
             </div>
 
             {qLoading ? (
@@ -541,37 +413,24 @@ export function AdminCatalogView() {
               </div>
             ) : qItems.length === 0 ? (
               <div className={cardStyles.emptyState}>
-                <ChiiBear size={64} mood="sleepy" />
+                <ChiiBear size={62} mood="sleepy" />
                 <p style={{ margin: 0 }}>Không có câu hỏi nào khớp bộ lọc.</p>
               </div>
             ) : (
-              qItems.map((q, idx) => {
+              qItems.map((q) => {
                 const rightSet = new Set(q.answerKey.optionIds);
                 return (
-                  <article
-                    key={q.id}
-                    className={`${tStyles.qItemCard} ${q.visibility === "HIDDEN" ? tStyles.qItemHidden : ""} animate-pop`}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <span className="cute-badge" style={{ background: "var(--bg-cream)", borderColor: "var(--border-strong)", color: "var(--ink)" }}>
-                          #{(qPage - 1) * qPageSize + idx + 1} · v{q.version}
+                  <article key={q.id} className={tStyles.formCard} style={{ padding: 20, gap: 12 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                        <span className="cute-badge" style={{ background: "var(--blue-soft)", color: "#125173", borderColor: "#9fd4e8" }}>
+                          {q.subjectName}
                         </span>
-                        <span className="cute-badge" style={{ background: "var(--yellow-soft)", color: "#7c5905", borderColor: "#f0be38" }}>
+                        <span className="cute-badge" style={{ background: "var(--bg-cream)", borderColor: "var(--border)" }}>
                           {LEVEL_LABELS[q.difficulty]}
                         </span>
-                        {q.usedInExam && (
-                          <span className="cute-badge" style={{ background: "var(--lavender-soft)", color: "#5e3ca8", borderColor: "#d4c2f7" }}>
-                            Đã dùng thi
-                          </span>
-                        )}
-                        {q.visibility === "HIDDEN" && (
-                          <span className="cute-badge" style={{ background: "#eee6e2", color: "#5c4b45", borderColor: "#d2c3bc" }}>
-                            Đã ẩn
-                          </span>
-                        )}
                         <span style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--ink-muted)" }}>
-                          {q.subjectName} · {q.topicName} · GV: {q.authorName}
+                          {q.authorName}
                         </span>
                       </div>
 
@@ -654,6 +513,11 @@ export function AdminCatalogView() {
             <h2 className={cardStyles.sidebarHeading}>Bộ lọc</h2>
 
             <div className={cardStyles.sidebarField}>
+              <span className={cardStyles.sidebarLabel}>Kho đề</span>
+              <Dropdown value={bank} options={BANK_OPTIONS} onChange={setBank} ariaLabel="Lọc theo kho đề" />
+            </div>
+
+            <div className={cardStyles.sidebarField}>
               <label htmlFor="admin-q-search" className={cardStyles.sidebarLabel}>Từ khóa</label>
               <input
                 id="admin-q-search"
@@ -685,6 +549,63 @@ export function AdminCatalogView() {
               <Dropdown value={qVisibility} options={VIS_OPTIONS} onChange={setQVisibility} ariaLabel="Lọc theo trạng thái" />
             </div>
           </aside>
+        </div>
+      )}
+
+      {editingSubject && (
+        <SubjectEditModal
+          subject={editingSubject}
+          onClose={() => setEditingSubjectId(null)}
+          onChanged={refreshCatalog}
+        />
+      )}
+
+      {confirmDeleteSubject && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(38, 25, 22, 0.5)",
+            display: "grid",
+            placeItems: "center",
+            zIndex: 95,
+            padding: 16,
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deletingSubject) setConfirmDeleteSubject(null);
+          }}
+        >
+          <div className={`${tStyles.formCard} animate-pop`} style={{ maxWidth: 440, width: "100%", textAlign: "center", gap: 14 }}>
+            <div style={{ display: "flex", justifyContent: "center" }}>
+              <ChiiBear size={64} mood="worried" />
+            </div>
+            <h2 style={{ margin: 0, fontSize: "1.2rem", fontWeight: 900, color: "#9b3342" }}>
+              Bạn có chắc muốn xóa môn học &quot;{confirmDeleteSubject.name}&quot;?
+            </h2>
+            <p style={{ margin: 0, fontSize: "0.92rem", fontWeight: 600, color: "var(--ink-muted)", lineHeight: 1.5 }}>
+              Chỉ xóa được môn học chưa có chương, câu hỏi hoặc phòng thi liên kết.
+            </p>
+            <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
+              <button
+                type="button"
+                className="cute-btn cute-btn-soft"
+                disabled={deletingSubject}
+                onClick={() => setConfirmDeleteSubject(null)}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="cute-btn cute-btn-danger"
+                disabled={deletingSubject}
+                onClick={() => void executeDeleteSubject()}
+              >
+                {deletingSubject ? "Đang xóa..." : "Xác nhận xóa"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

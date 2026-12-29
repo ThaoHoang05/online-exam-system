@@ -222,37 +222,26 @@ async function getRoomDetail(ctx, body = {}) {
       (
         SELECT count(*)::int
         FROM attempt_answers aa
-        JOIN attempts a ON a.id = aa.attempt_id
-        WHERE a.room_id = rp.room_id
-          AND a.user_id = rp.user_id
-          AND a.kind = 'EXAM'
+        JOIN attempts ans_a ON ans_a.id = aa.attempt_id
+        WHERE ans_a.room_id = rp.room_id
+          AND ans_a.user_id = rp.user_id
+          AND ans_a.kind = 'EXAM'
       ) AS saved_answers,
-      (
-        SELECT a.status
-        FROM attempts a
-        WHERE a.room_id = rp.room_id
-          AND a.user_id = rp.user_id
-          AND a.kind = 'EXAM'
-        LIMIT 1
-      ) AS attempt_status,
-      (
-        SELECT a.submitted_at
-        FROM attempts a
-        WHERE a.room_id = rp.room_id
-          AND a.user_id = rp.user_id
-          AND a.kind = 'EXAM'
-        LIMIT 1
-      ) AS submitted_at,
-      (
-        SELECT a.score
-        FROM attempts a
-        WHERE a.room_id = rp.room_id
-          AND a.user_id = rp.user_id
-          AND a.kind = 'EXAM'
-        LIMIT 1
-      ) AS score
+      a.id AS attempt_id,
+      a.status AS attempt_status,
+      a.started_at AS attempt_started_at,
+      a.submitted_at,
+      a.answered_count,
+      a.correct_count,
+      a.total_count,
+      a.score,
+      a.passed
     FROM room_participants rp
     JOIN users u ON u.id = rp.user_id
+    LEFT JOIN attempts a
+      ON a.room_id = rp.room_id
+     AND a.user_id = rp.user_id
+     AND a.kind = 'EXAM'
     WHERE rp.room_id = $1
       AND rp.status <> 'KICKED'
     ORDER BY u.student_no NULLS LAST, u.display_name
@@ -284,21 +273,42 @@ async function getRoomDetail(ctx, body = {}) {
     ),
   ]);
 
-  const participants = participantResult.rows.map((p) => ({
-    id: p.id,
-    userId: p.user_id,
-    fullName: p.full_name,
-    studentCode: p.student_code,
-    email: p.email,
-    status: p.status,
-    addedSource: p.added_source,
-    extraSeconds: p.extra_seconds,
-    online: false,
-    savedAnswers: p.saved_answers,
-    attemptStatus: p.attempt_status,
-    submittedAt: p.submitted_at,
-    score: p.score,
-  }));
+  const participants = participantResult.rows.map((p) => {
+    const isSubmitted = p.attempt_status === 'SUBMITTED' || p.attempt_status === 'AUTO_SUBMITTED';
+    const startedMs = p.attempt_started_at ? new Date(p.attempt_started_at).getTime() : null;
+    const submittedMs = p.submitted_at ? new Date(p.submitted_at).getTime() : null;
+    const durationSeconds =
+      startedMs !== null && submittedMs !== null && submittedMs >= startedMs
+        ? Math.round((submittedMs - startedMs) / 1000)
+        : 0;
+
+    return {
+      id: p.id,
+      userId: p.user_id,
+      fullName: p.full_name,
+      studentCode: p.student_code,
+      email: p.email,
+      status: p.status,
+      addedSource: p.added_source,
+      extraSeconds: p.extra_seconds,
+      online: false,
+      savedAnswers: p.saved_answers,
+      submission: isSubmitted && p.attempt_id
+        ? {
+            attemptId: p.attempt_id,
+            status: p.attempt_status,
+            startedAt: p.attempt_started_at,
+            submittedAt: p.submitted_at,
+            durationSeconds,
+            answeredCount: Number(p.answered_count ?? 0),
+            correctCount: Number(p.correct_count ?? 0),
+            totalCount: Number(p.total_count ?? room.question_count ?? 0),
+            score: p.score == null ? 0 : Number(p.score),
+            passed: Boolean(p.passed),
+          }
+        : null,
+    };
+  });
 
   return {
     room: {
