@@ -1,8 +1,8 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { ChiiBear } from "@/components/mascot/ChiikawaMascots";
-import { ChiiDropdown, type DropdownOption } from "@/features/student/ChiiDropdown";
+import { ChiiBear } from "@/components/mascot/Mascots";
+import { Dropdown, type DropdownOption } from "@/features/student/Dropdown";
 import cardStyles from "@/features/student/cards.module.css";
 import tStyles from "@/features/teacher/teacher.module.css";
 import { formatExamError, MSG, sendExamRequest, type UserRole } from "@/lib/examClient";
@@ -406,12 +406,12 @@ export function AdminUsersView() {
 
           <div className={cardStyles.sidebarField}>
             <span className={cardStyles.sidebarLabel}>Vai trò</span>
-            <ChiiDropdown value={roleFilter} options={ROLE_FILTER_OPTIONS} onChange={setRoleFilter} ariaLabel="Lọc theo vai trò" />
+            <Dropdown value={roleFilter} options={ROLE_FILTER_OPTIONS} onChange={setRoleFilter} ariaLabel="Lọc theo vai trò" />
           </div>
 
           <div className={cardStyles.sidebarField}>
             <span className={cardStyles.sidebarLabel}>Trạng thái</span>
-            <ChiiDropdown value={statusFilter} options={STATUS_FILTER_OPTIONS} onChange={setStatusFilter} ariaLabel="Lọc theo trạng thái" />
+            <Dropdown value={statusFilter} options={STATUS_FILTER_OPTIONS} onChange={setStatusFilter} ariaLabel="Lọc theo trạng thái" />
           </div>
         </aside>
       </div>

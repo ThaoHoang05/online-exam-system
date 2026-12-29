@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { UsaBunny } from "@/components/mascot/ChiikawaMascots";
+import { UsaBunny } from "@/components/mascot/Mascots";
 import cardStyles from "@/features/student/cards.module.css";
 import tStyles from "@/features/teacher/teacher.module.css";
 import { formatExamError, MSG, sendExamRequest } from "@/lib/examClient";

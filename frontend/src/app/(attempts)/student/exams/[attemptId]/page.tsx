@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { ChiiExamWorkspace } from "@/features/student/ChiiExamWorkspace";
+import { ExamWorkspace } from "@/features/student/ExamWorkspace";
 import { PageLoading } from "@/components/ui/PageLoading";
 
 export const metadata = { title: "Làm bài thi" };
@@ -8,7 +8,7 @@ export default async function Page({ params }: { params: Promise<{ attemptId: st
   const { attemptId } = await params;
   return (
     <Suspense fallback={<PageLoading />}>
-      <ChiiExamWorkspace mode="exam" targetId={attemptId} />
+      <ExamWorkspace mode="exam" targetId={attemptId} />
     </Suspense>
   );
 }

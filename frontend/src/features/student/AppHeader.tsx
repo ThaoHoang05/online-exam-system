@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/ChiikawaMascots";
+import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/Mascots";
 import {
   clearAuthSession,
   getAuthSession,
@@ -15,7 +15,7 @@ import {
 } from "@/lib/examClient";
 import styles from "./header.module.css";
 
-export function ChiiHeader({ role }: { role?: UserRole }) {
+export function AppHeader({ role }: { role?: UserRole }) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);

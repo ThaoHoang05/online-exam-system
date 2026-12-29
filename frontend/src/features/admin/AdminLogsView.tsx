@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ChiiBear } from "@/components/mascot/ChiikawaMascots";
-import { ChiiDropdown, type DropdownOption } from "@/features/student/ChiiDropdown";
+import { ChiiBear } from "@/components/mascot/Mascots";
+import { Dropdown, type DropdownOption } from "@/features/student/Dropdown";
 import cardStyles from "@/features/student/cards.module.css";
 import tStyles from "@/features/teacher/teacher.module.css";
 import { formatExamError, MSG, sendExamRequest } from "@/lib/examClient";
@@ -187,7 +187,7 @@ export function AdminLogsView() {
 
           <div className={cardStyles.sidebarField}>
             <span className={cardStyles.sidebarLabel}>Kết quả</span>
-            <ChiiDropdown value={resultFilter} options={RESULT_OPTIONS} onChange={setResultFilter} ariaLabel="Lọc theo kết quả" />
+            <Dropdown value={resultFilter} options={RESULT_OPTIONS} onChange={setResultFilter} ariaLabel="Lọc theo kết quả" />
           </div>
 
           <div className={cardStyles.sidebarField}>

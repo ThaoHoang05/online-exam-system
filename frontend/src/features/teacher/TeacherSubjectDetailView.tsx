@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
-import { ChiiBear } from "@/components/mascot/ChiikawaMascots";
+import { ChiiBear } from "@/components/mascot/Mascots";
 import { ACCENT_STYLES, type DifficultyLevel } from "@/features/student/data";
 import cardStyles from "@/features/student/cards.module.css";
 import { createQuestionsBatch, listCatalog, type CatalogSubject } from "@/lib/questionBankApi";

@@ -15,6 +15,7 @@ export type QuestionOption = {
 export type ExamQuestion = {
   id: string;
   kind: "choice" | "number";
+  questionType?: "SINGLE_CHOICE" | "MULTIPLE_CHOICE";
   topic: string;
   level: DifficultyLevel;
   content: QuestionBlock[];

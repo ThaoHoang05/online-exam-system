@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/ChiikawaMascots";
-import { ChiiDropdown, type DropdownOption } from "./ChiiDropdown";
+import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/Mascots";
+import { Dropdown, type DropdownOption } from "./Dropdown";
 import { ACCENT_STYLES, ROOM_STATUS_META, STUDENT_ROOMS, type RoomStatus } from "./data";
 import styles from "./cards.module.css";
 
@@ -177,7 +177,7 @@ export function RoomsGrid() {
 
           <div className={styles.sidebarField}>
             <span className={styles.sidebarLabel}>Trạng thái</span>
-            <ChiiDropdown
+            <Dropdown
               value={filter}
               options={FILTER_OPTIONS}
               onChange={setFilter}

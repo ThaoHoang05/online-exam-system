@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
-import { ChiiBear, SparkleIcon } from "@/components/mascot/ChiikawaMascots";
+import { ChiiBear, SparkleIcon } from "@/components/mascot/Mascots";
 import {
   formatExamError,
   MSG,
@@ -20,7 +20,7 @@ type LoginResponse = {
   user: AuthUser;
 };
 
-export function ChiiAuth({ mode }: { mode: "login" | "register" }) {
+export function AuthView({ mode }: { mode: "login" | "register" }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [username, setUsername] = useState("");

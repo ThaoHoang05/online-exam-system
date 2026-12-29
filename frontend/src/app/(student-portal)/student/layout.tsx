@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
-import { ChiiHeader } from "@/features/student/ChiiHeader";
+import { AppHeader } from "@/features/student/AppHeader";
 
 export default function StudentLayout({ children }: { children: ReactNode }) {
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
-      <ChiiHeader />
+      <AppHeader />
       <main style={{ flex: 1, width: "100%", maxWidth: 1320, margin: "0 auto", padding: "24px 24px 56px" }}>
         {children}
       </main>

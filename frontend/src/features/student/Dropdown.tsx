@@ -9,7 +9,7 @@ export type DropdownOption<T extends string> = {
   dotColor?: string;
 };
 
-export function ChiiDropdown<T extends string>({
+export function Dropdown<T extends string>({
   value,
   options,
   onChange,

@@ -1,7 +1,7 @@
-import { ChiiProfile } from "@/features/student/ChiiProfile";
+import { ProfileView } from "@/features/student/ProfileView";
 
 export const metadata = { title: "Hồ sơ" };
 
 export default function Page() {
-  return <ChiiProfile />;
+  return <ProfileView />;
 }

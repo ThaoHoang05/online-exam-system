@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/ChiikawaMascots";
+import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/Mascots";
 import { ACCENT_STYLES } from "@/features/student/data";
 import cardStyles from "@/features/student/cards.module.css";
 import { listCatalog, type CatalogSubject } from "@/lib/questionBankApi";

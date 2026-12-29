@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { ChiiBear } from "@/components/mascot/ChiikawaMascots";
-import { ChiiDropdown, type DropdownOption } from "@/features/student/ChiiDropdown";
+import { ChiiBear } from "@/components/mascot/Mascots";
+import { Dropdown, type DropdownOption } from "@/features/student/Dropdown";
 import { LEVEL_LABELS, type DifficultyLevel, type QuestionBlock } from "@/features/student/data";
 import cardStyles from "@/features/student/cards.module.css";
 import examStyles from "@/features/student/exam.module.css";
@@ -751,7 +751,7 @@ export function TeacherTopicQuestionsView({
 
           <div className={cardStyles.sidebarField}>
             <span className={cardStyles.sidebarLabel}>Mức độ khó</span>
-            <ChiiDropdown
+            <Dropdown
               value={levelFilter}
               options={LEVEL_FILTER_OPTIONS}
               onChange={setLevelFilter}
@@ -761,7 +761,7 @@ export function TeacherTopicQuestionsView({
 
           <div className={cardStyles.sidebarField}>
             <span className={cardStyles.sidebarLabel}>Tác giả</span>
-            <ChiiDropdown
+            <Dropdown
               value={authorFilter}
               options={authorFilterOptions}
               onChange={setAuthorFilter}
@@ -771,7 +771,7 @@ export function TeacherTopicQuestionsView({
 
           <div className={cardStyles.sidebarField}>
             <span className={cardStyles.sidebarLabel}>Trạng thái</span>
-            <ChiiDropdown
+            <Dropdown
               value={visibilityFilter}
               options={VISIBILITY_FILTER_OPTIONS}
               onChange={setVisibilityFilter}

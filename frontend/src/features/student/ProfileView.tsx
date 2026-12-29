@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
-import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/ChiikawaMascots";
+import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/Mascots";
 import {
   clearAuthSession,
   formatExamError,
@@ -20,7 +20,7 @@ const ROLE_LABELS = {
   STUDENT: "Thí sinh",
 } as const;
 
-export function ChiiProfile({ security = false }: { security?: boolean }) {
+export function ProfileView({ security = false }: { security?: boolean }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const forced = searchParams.get("force") === "1";
