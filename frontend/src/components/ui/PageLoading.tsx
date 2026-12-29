@@ -1,4 +1,4 @@
-import { ChiiBear } from "@/components/mascot/ChiikawaMascots";
+import { ChiiBear } from "@/components/mascot/Mascots";
 import styles from "./page-loading.module.css";
 
 export function PageLoading({ label = "Đang tải dữ liệu..." }: { label?: string }) {

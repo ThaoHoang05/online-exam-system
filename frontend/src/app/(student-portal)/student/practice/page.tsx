@@ -1,4 +1,4 @@
-import { PracticeGrid } from "@/features/student-chii/PracticeGrid";
+import { PracticeGrid } from "@/features/student/PracticeGrid";
 
 export const metadata = { title: "Luyện tập" };
 

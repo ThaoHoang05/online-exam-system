@@ -1,4 +1,4 @@
-import { AdminDashboardView } from "@/features/admin-chii/AdminDashboardView";
+import { AdminDashboardView } from "@/features/admin/AdminDashboardView";
 
 export const metadata = { title: "Hệ thống & Mạng · Admin" };
 

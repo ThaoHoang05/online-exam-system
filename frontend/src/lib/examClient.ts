@@ -1,10 +1,24 @@
 /**
- * Shared transport adapter for ALL roles (Student, Teacher, Admin).
+ * Shared transport & session adapter for ALL roles (Student, Teacher, Admin).
  * - Inside Electron: routes requests through `window.examAPI` (Node.js TCP socket -> C Gateway).
- * - In regular browser (localhost:3000): falls back to mock/web mode so UI can be designed fast.
  */
 
 export type UserRole = "STUDENT" | "TEACHER" | "ADMIN";
+
+export type AuthUser = {
+  id: string;
+  loginName: string;
+  displayName: string;
+  studentNo: string | null;
+  email: string | null;
+  role: UserRole;
+};
+
+export type AuthSession = {
+  token: string;
+  mustChangePassword: boolean;
+  user: AuthUser;
+};
 
 export type ExamFrameResponse<T = unknown> = {
   ok: boolean;
@@ -25,12 +39,34 @@ declare global {
   }
 }
 
+export const MSG = {
+  HELLO: 0x01,
+  PING: 0x03,
+  NOTICE: 0x09,
+  AUTH_LOGIN: 0x10,
+  AUTH_LOGOUT: 0x12,
+  AUTH_CHANGE_PW: 0x14,
+  AUTH_RESUME: 0x16,
+  ACCOUNT_LIST: 0x20,
+  ACCOUNT_CREATE_TEACHER: 0x22,
+  ACCOUNT_IMPORT_STUDENTS: 0x24,
+  ACCOUNT_UPDATE: 0x26,
+  ACCOUNT_RESET_PW: 0x28,
+  LOG_QUERY: 0x2a,
+  CONFIG_GET: 0x2c,
+  CONFIG_SET: 0x2e,
+  CATALOG_LIST: 0x30,
+  CATALOG_MANAGE: 0x32,
+  QUESTION_LIST: 0x34,
+  QUESTION_CREATE: 0x36,
+  QUESTION_UPDATE: 0x38,
+  QUESTION_VISIBILITY: 0x3a,
+  QUESTION_DELETE: 0x3c,
+  MATRIX_CHECK: 0x3e,
+} as const;
+
 export function isElectronRuntime(): boolean {
   return typeof window !== "undefined" && Boolean(window.examAPI);
-}
-
-export function getRuntimeLabel(): "electron" | "web" {
-  return isElectronRuntime() ? "electron" : "web";
 }
 
 export const ROLE_HOME: Record<UserRole, string> = {
@@ -39,19 +75,93 @@ export const ROLE_HOME: Record<UserRole, string> = {
   ADMIN: "/admin/dashboard",
 };
 
-/**
- * Send a typed business request to the backend (via Electron TCP bridge when available).
- * Student, Teacher, and Admin features should all call this instead of importing Electron directly.
- */
+const SESSION_KEY = "chii-auth-session";
+
+export function getAuthSession(): AuthSession | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as AuthSession;
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthSession(session: AuthSession): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearAuthSession(): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function formatExamError(code?: string, data?: Record<string, unknown>): string {
+  switch (code) {
+    case "GATEWAY_NOT_CONNECTED":
+    case "GATEWAY_DISCONNECTED":
+      return "Mất kết nối tới Gateway C. Vui lòng kiểm tra server đang chạy.";
+    case "REQUEST_TIMEOUT":
+      return "Máy chủ trả lời quá chậm, vui lòng thử lại.";
+    case "UNAUTHENTICATED":
+      return "Bạn cần đăng nhập để tiếp tục.";
+    case "SESSION_EXPIRED":
+      return "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.";
+    case "SESSION_REVOKED":
+      return "Phiên đăng nhập đã bị thu hồi.";
+    case "PASSWORD_CHANGE_REQUIRED":
+      return "Bạn cần đổi mật khẩu tạm ở lần đăng nhập đầu tiên.";
+    case "FORBIDDEN": {
+      if (data?.reason === "IN_USE") {
+        const qCount = typeof data.questionCount === "number" ? data.questionCount : null;
+        return qCount !== null
+          ? `Không thể xóa mục đang được sử dụng (${qCount} câu hỏi).`
+          : "Không thể xóa đối tượng đang được sử dụng trong bài thi.";
+      }
+      return "Bạn không có quyền thực hiện thao tác này.";
+    }
+    case "BAD_CREDENTIALS":
+      return "Tên đăng nhập hoặc mật khẩu không đúng.";
+    case "ACCOUNT_LOCKED":
+      return "Tài khoản đã bị khóa, vui lòng liên hệ quản trị viên.";
+    case "ACCOUNT_DISABLED":
+      return "Tài khoản đã ngừng hoạt động.";
+    case "TEMP_LOCKED":
+      return "Bạn nhập sai quá nhiều lần. Tài khoản đang tạm khóa 15 phút.";
+    case "DUPLICATE":
+      return "Dữ liệu bị trùng (tên đăng nhập, email, MSSV hoặc tên danh mục đã tồn tại).";
+    case "NOT_FOUND":
+      return "Không tìm thấy dữ liệu yêu cầu.";
+    case "OUT_OF_RANGE":
+      return "Giá trị nằm ngoài giới hạn cho phép.";
+    case "LAST_ADMIN":
+      return "Không thể khóa hoặc hạ quyền quản trị viên cuối cùng.";
+    case "BAD_REQUEST":
+      return "Dữ liệu gửi lên chưa hợp lệ.";
+    default:
+      return code || "Đã xảy ra lỗi không xác định.";
+  }
+}
+
 export async function sendExamRequest<T = unknown>(
   type: number,
-  payload: unknown
+  payload: unknown = {}
 ): Promise<ExamFrameResponse<T>> {
   if (typeof window !== "undefined" && window.examAPI) {
     return window.examAPI.sendRequest<T>(type, payload);
   }
   return {
     ok: false,
-    error: "WEB_MOCK_MODE: đang chạy giao diện web localhost chưa nối C gateway.",
+    error: "Cần chạy ứng dụng qua Electron (npm run electron:dev) để kết nối Gateway.",
   };
 }

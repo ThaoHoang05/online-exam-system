@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ChiiBear, SparkleIcon } from "@/components/mascot/ChiikawaMascots";
+import { ChiiBear, SparkleIcon } from "@/components/mascot/Mascots";
 import { PRACTICE_SUBJECTS, SAMPLE_EXAM_QUESTIONS } from "./data";
-import styles from "./chii-exam.module.css";
+import styles from "./exam.module.css";
 
 type StoredResult = {
   mode: "exam" | "practice";
@@ -15,7 +15,7 @@ type StoredResult = {
   questionIds: string[];
 };
 
-export function ChiiResultView({
+export function ResultView({
   mode,
   targetId,
 }: {

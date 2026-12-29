@@ -1,13 +1,13 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { ChiiBear, UsaBunny } from "@/components/mascot/ChiikawaMascots";
-import { ChiiDropdown, type DropdownOption } from "@/features/student-chii/ChiiDropdown";
-import { LEVEL_LABELS, type DifficultyLevel } from "@/features/student-chii/data";
-import cardStyles from "@/features/student-chii/chii-cards.module.css";
-import examStyles from "@/features/student-chii/chii-exam.module.css";
-import tStyles from "@/features/teacher-chii/teacher.module.css";
-import { type QuestionBankKind } from "@/features/teacher-chii/teacherData";
+import { ChiiBear, UsaBunny } from "@/components/mascot/Mascots";
+import { Dropdown, type DropdownOption } from "@/features/student/Dropdown";
+import { LEVEL_LABELS, type DifficultyLevel } from "@/features/student/data";
+import cardStyles from "@/features/student/cards.module.css";
+import examStyles from "@/features/student/exam.module.css";
+import tStyles from "@/features/teacher/teacher.module.css";
+import { type QuestionBankKind } from "@/features/teacher/teacherData";
 import {
   deleteQuestion,
   listCatalog,
@@ -667,22 +667,22 @@ export function AdminCatalogView() {
 
             <div className={cardStyles.sidebarField}>
               <span className={cardStyles.sidebarLabel}>Môn học</span>
-              <ChiiDropdown value={qSubjectId} options={subjectOptions} onChange={setQSubjectId} ariaLabel="Lọc theo môn học" />
+              <Dropdown value={qSubjectId} options={subjectOptions} onChange={setQSubjectId} ariaLabel="Lọc theo môn học" />
             </div>
 
             <div className={cardStyles.sidebarField}>
               <span className={cardStyles.sidebarLabel}>Mức độ</span>
-              <ChiiDropdown value={qLevel} options={LEVEL_OPTIONS} onChange={setQLevel} ariaLabel="Lọc theo mức độ" />
+              <Dropdown value={qLevel} options={LEVEL_OPTIONS} onChange={setQLevel} ariaLabel="Lọc theo mức độ" />
             </div>
 
             <div className={cardStyles.sidebarField}>
               <span className={cardStyles.sidebarLabel}>Tác giả</span>
-              <ChiiDropdown value={qAuthorId} options={authorOptions} onChange={setQAuthorId} ariaLabel="Lọc theo tác giả" />
+              <Dropdown value={qAuthorId} options={authorOptions} onChange={setQAuthorId} ariaLabel="Lọc theo tác giả" />
             </div>
 
             <div className={cardStyles.sidebarField}>
               <span className={cardStyles.sidebarLabel}>Trạng thái</span>
-              <ChiiDropdown value={qVisibility} options={VIS_OPTIONS} onChange={setQVisibility} ariaLabel="Lọc theo trạng thái" />
+              <Dropdown value={qVisibility} options={VIS_OPTIONS} onChange={setQVisibility} ariaLabel="Lọc theo trạng thái" />
             </div>
           </aside>
         </div>

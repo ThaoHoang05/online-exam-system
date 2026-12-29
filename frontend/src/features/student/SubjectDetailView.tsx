@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/ChiikawaMascots";
+import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/Mascots";
 import { ACCENT_STYLES, PRACTICE_SUBJECTS, type PracticeSubject } from "./data";
-import styles from "./chii-cards.module.css";
+import styles from "./cards.module.css";
 
 type SubjectTab = "content" | "history";
 

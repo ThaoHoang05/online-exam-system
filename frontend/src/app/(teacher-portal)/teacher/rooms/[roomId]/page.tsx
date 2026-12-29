@@ -1,4 +1,4 @@
-import { TeacherRoomDetailView } from "@/features/teacher-chii/TeacherRoomDetailView";
+import { TeacherRoomDetailView } from "@/features/teacher/TeacherRoomDetailView";
 
 export const metadata = { title: "Chi tiết phòng thi · Giảng viên" };
 

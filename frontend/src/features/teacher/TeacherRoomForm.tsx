@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { ChiiDropdown } from "@/features/student-chii/ChiiDropdown";
-import cardStyles from "@/features/student-chii/chii-cards.module.css";
+import { Dropdown } from "@/features/student/Dropdown";
+import cardStyles from "@/features/student/cards.module.css";
 import {
   checkExamMatrix,
   listCatalog,
@@ -231,7 +231,7 @@ export function TeacherRoomForm() {
 
           <div className={styles.field}>
             <span className={styles.label}>Môn học</span>
-            <ChiiDropdown
+            <Dropdown
               value={subjectId}
               options={subjects.map((s) => ({ value: s.id, label: s.name }))}
               onChange={(val) => {

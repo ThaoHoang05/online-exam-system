@@ -1,4 +1,4 @@
-import { AdminLogsView } from "@/features/admin-chii/AdminLogsView";
+import { AdminLogsView } from "@/features/admin/AdminLogsView";
 
 export const metadata = { title: "Log & Bảo mật · Admin" };
 

@@ -3,64 +3,89 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/ChiikawaMascots";
-import { CURRENT_ADMIN } from "@/features/admin-chii/adminData";
-import { CURRENT_TEACHER } from "@/features/teacher-chii/teacherData";
-import { type UserRole } from "@/lib/examClient";
-import { CURRENT_STUDENT } from "./data";
-import styles from "./chii-header.module.css";
+import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/Mascots";
+import {
+  clearAuthSession,
+  getAuthSession,
+  MSG,
+  ROLE_HOME,
+  sendExamRequest,
+  type AuthUser,
+  type UserRole,
+} from "@/lib/examClient";
+import styles from "./header.module.css";
 
-export function ChiiHeader({ role }: { role?: UserRole }) {
+export function AppHeader({ role }: { role?: UserRole }) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [storedRole, setStoredRole] = useState<UserRole>("STUDENT");
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [disconnected, setDisconnected] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem("chii-demo-role");
-      if (saved === "TEACHER" || saved === "STUDENT" || saved === "ADMIN") {
-        setStoredRole(saved);
-      }
-    } catch {
-      // ignore
+    const ses = getAuthSession();
+    if (!ses) {
+      router.replace("/login");
+      return;
     }
-  }, [pathname]);
+    setUser(ses.user);
+
+    if (ses.mustChangePassword && !pathname.startsWith("/profile/security")) {
+      router.replace("/profile/security?force=1");
+      return;
+    }
+
+    if (role && ses.user.role !== role) {
+      router.replace(ROLE_HOME[ses.user.role]);
+    }
+  }, [pathname, role, router]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.examAPI) return;
+    const unsubscribe = window.examAPI.onPush(({ type, payload }) => {
+      const p = (payload ?? {}) as { kind?: string };
+      if (p.kind === "CONNECTION_DOWN") {
+        setDisconnected(true);
+      } else if (p.kind === "CONNECTION_UP") {
+        setDisconnected(false);
+        const ses = getAuthSession();
+        if (ses?.token) {
+          void sendExamRequest(MSG.AUTH_RESUME, { token: ses.token }).then((res) => {
+            if (!res.ok) {
+              clearAuthSession();
+              router.replace("/login?reason=expired");
+            }
+          });
+        }
+      } else if (type === MSG.NOTICE && p.kind === "SESSION_REVOKED") {
+        clearAuthSession();
+        router.replace("/login?reason=revoked");
+      }
+    });
+    return unsubscribe;
+  }, [router]);
 
   const effectiveRole: UserRole =
+    user?.role ??
     role ??
     (pathname.startsWith("/admin")
       ? "ADMIN"
       : pathname.startsWith("/teacher")
         ? "TEACHER"
-        : storedRole);
+        : "STUDENT");
 
   const isTeacher = effectiveRole === "TEACHER";
   const isAdmin = effectiveRole === "ADMIN";
-  const homeHref = isAdmin
-    ? "/admin/dashboard"
-    : isTeacher
-      ? "/teacher/rooms"
-      : "/student/rooms";
+  const homeHref = ROLE_HOME[effectiveRole];
 
-  const avatarName = isAdmin
-    ? CURRENT_ADMIN.shortName
-    : isTeacher
-      ? CURRENT_TEACHER.shortName
-      : CURRENT_STUDENT.shortName;
-
-  const menuTitle = isAdmin
-    ? CURRENT_ADMIN.fullName
-    : isTeacher
-      ? CURRENT_TEACHER.fullName
-      : CURRENT_STUDENT.fullName;
-
+  const avatarName = user?.displayName ?? "Tài khoản";
+  const menuTitle = user?.displayName ?? "Đang tải...";
   const menuMeta = isAdmin
-    ? "Vai trò: Quản trị viên"
+    ? `Quản trị viên · ${user?.loginName ?? ""}`
     : isTeacher
-      ? "Vai trò: Giảng viên"
-      : `MSSV: ${CURRENT_STUDENT.studentCode}`;
+      ? `Giảng viên · ${user?.loginName ?? ""}`
+      : `MSSV: ${user?.studentNo ?? user?.loginName ?? ""}`;
 
   useEffect(() => {
     function handleOutside(event: MouseEvent) {
@@ -79,13 +104,33 @@ export function ChiiHeader({ role }: { role?: UserRole }) {
     };
   }, []);
 
-  function handleLogout() {
+  async function handleLogout() {
     setOpen(false);
-    router.push("/login");
+    try {
+      await sendExamRequest(MSG.AUTH_LOGOUT, {});
+    } finally {
+      clearAuthSession();
+      router.push("/login");
+    }
   }
 
   return (
     <header className={styles.wrapper}>
+      {disconnected && (
+        <div
+          role="alert"
+          style={{
+            background: "#b93b4b",
+            color: "#fff",
+            textAlign: "center",
+            padding: "6px 12px",
+            fontSize: "0.86rem",
+            fontWeight: 800,
+          }}
+        >
+          Mất kết nối tới Gateway — đang tự động thử nối lại...
+        </div>
+      )}
       <div className={styles.bar}>
         <Link href={homeHref} className={styles.brand} aria-label="ChiiExam Trang chủ">
           <span
@@ -170,6 +215,12 @@ export function ChiiHeader({ role }: { role?: UserRole }) {
             >
               Luyện tập
             </Link>
+            <Link
+              href="/student/dashboard"
+              className={`${styles.tab} ${pathname.startsWith("/student/dashboard") ? styles.tabActive : ""}`}
+            >
+              Thống kê
+            </Link>
           </nav>
         )}
 
@@ -235,7 +286,7 @@ export function ChiiHeader({ role }: { role?: UserRole }) {
                 type="button"
                 className={`${styles.menuItem} ${styles.menuItemDanger}`}
                 role="menuitem"
-                onClick={handleLogout}
+                onClick={() => void handleLogout()}
               >
                 <span className={`${styles.menuIcon} ${styles.menuIconDanger}`} aria-hidden="true">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">

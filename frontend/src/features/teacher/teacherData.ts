@@ -3,7 +3,7 @@ import {
   SAMPLE_EXAM_QUESTIONS,
   type DifficultyLevel,
   type ExamQuestion,
-} from "@/features/student-chii/data";
+} from "@/features/student/data";
 
 export type TeacherRoomStatus = "WAITING" | "RUNNING" | "CLOSED";
 export type QuestionBankKind = "EXAM" | "PRACTICE";

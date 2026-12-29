@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/ChiikawaMascots";
-import { ACCENT_STYLES, SAMPLE_EXAM_QUESTIONS } from "@/features/student-chii/data";
-import cardStyles from "@/features/student-chii/chii-cards.module.css";
+import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/Mascots";
+import { ACCENT_STYLES, SAMPLE_EXAM_QUESTIONS } from "@/features/student/data";
+import cardStyles from "@/features/student/cards.module.css";
 import {
   downloadSampleRosterCsv,
   normalizeNameForCompare,
