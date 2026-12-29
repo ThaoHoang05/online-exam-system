@@ -125,7 +125,7 @@ async function selectQuestionsForPaper(
   const topicIds = matrix.map((m) => m.topicId);
 
   const { rows: poolRows } = await tx.query(
-    `SELECT id, topic_id, difficulty, question_type, content_blocks, options, answer_key, version
+    `SELECT id, topic_id, difficulty, question_type, content_blocks, options, answer_key, version, points
      FROM questions
      WHERE bank = $1
        AND visibility = 'VISIBLE'
@@ -184,6 +184,7 @@ async function selectQuestionsForPaper(
       version: q.version,
       topicId: q.topic_id,
       difficulty: q.difficulty,
+      points: Number(q.points ?? 1),
       questionType: q.question_type,
       contentBlocks: q.content_blocks,
       options: opts.map((opt, idx) => ({

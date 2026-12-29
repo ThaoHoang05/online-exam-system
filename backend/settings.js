@@ -10,13 +10,13 @@ const { audit } = require('./audit');
 const { register } = require('./auth/registry');
 
 const RULES = {
-  max_running_rooms:     { initial: 5, min: 1, max: 5 },
-  max_waiting_rooms:     { initial: 10, min: 1, max: 20 },
   max_students_per_room: { initial: 50, min: 1, max: 50 },
+  max_students_per_batch:{ initial: 250, min: 1, max: 250 },
+  min_room_gap_minutes:  { initial: 30, min: 30, max: 1440 },
+
   default_pass_score:    { initial: 5, min: 0, max: 10, decimals: 2 },
   practice_enabled:      { initial: true },
   network_incident_pct:  { initial: 30, min: 1, max: 100 },
-  // Biến môi trường chỉ để kiểm thử, cần thời hạn vài giây
   session_idle_minutes:  { initial: Number(process.env.SESSION_IDLE_SECONDS || 1800) / 60, min: 5, max: 120 },
   max_failed_logins:     { initial: 5, min: 3, max: 10 },
 };

@@ -317,7 +317,11 @@ export function useRoomsRealtime(onRefresh: () => void, enabled = true, targetRo
     if (isElectronRuntime() && window.examAPI) {
       offPush = window.examAPI.onPush(({ type, payload }) => {
         if (type !== MSG.NOTICE) return;
-        const p = (payload ?? {}) as { kind?: string; roomId?: string };
+        const p = (payload ?? {}) as {
+          kind?: string;
+          roomId?: string;
+          roomIds?: string[];
+        };
         if (
           p.kind === "ROOM_UPDATED" ||
           p.kind === "ROOM_STATUS_CHANGED" ||
@@ -325,7 +329,12 @@ export function useRoomsRealtime(onRefresh: () => void, enabled = true, targetRo
           p.kind === "ROOM_CREATED" ||
           p.kind === "ROOM_DELETED"
         ) {
-          if (!targetRoomId || !p.roomId || p.roomId === targetRoomId) {
+          if (
+            !targetRoomId ||
+            !p.roomId ||
+            p.roomId === targetRoomId ||
+            p.roomIds?.includes(targetRoomId)
+          ) {
             cbRef.current();
           }
         }
