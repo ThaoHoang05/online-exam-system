@@ -3,10 +3,11 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include "tcpopt.h"
+#include "log.h"
 
 static int setInt(int fd, int level, int name, int value, const char *label){
     if(setsockopt(fd, level, name, &value, sizeof(value)) < 0){
-        perror(label);
+        logErrno(label);
         return -1;
     }
     return 0;

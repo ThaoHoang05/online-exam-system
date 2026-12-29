@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_USER: exam
       POSTGRES_DB: exam
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy backend/.env.example to .env first}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?create .env.demo and run with --env-file .env.demo, see README.md}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:

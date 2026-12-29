@@ -18,9 +18,10 @@ type SettingEntry = {
 type SettingsMap = Record<string, SettingEntry>;
 
 const SETTING_LABELS: Record<string, string> = {
-  max_running_rooms: "Số phòng đang thi tối đa",
-  max_waiting_rooms: "Số phòng chờ tối đa",
+  max_running_rooms: "Số phòng thi đồng thời tối đa (RUNNING + PAUSED)",
   max_students_per_room: "Số thí sinh tối đa mỗi phòng",
+  max_students_per_batch: "Số sinh viên tối đa mỗi đợt xếp phòng",
+  min_room_gap_minutes: "Khoảng nghỉ tối thiểu giữa hai ca thi (phút)",
   default_pass_score: "Điểm đạt mặc định (thang 10)",
   practice_enabled: "Bật chế độ Luyện tập cho sinh viên",
   network_incident_pct: "Ngưỡng % mất kết nối để tự tạm dừng phòng",

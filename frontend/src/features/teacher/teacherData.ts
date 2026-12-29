@@ -5,7 +5,7 @@ import {
   type ExamQuestion,
 } from "@/features/student/data";
 
-export type TeacherRoomStatus = "WAITING" | "RUNNING" | "CLOSED";
+export type TeacherRoomStatus = "WAITING" | "RUNNING" | "PAUSED" | "FINISHED" | "CLOSED";
 export type QuestionBankKind = "EXAM" | "PRACTICE";
 
 export type RoomRosterStudent = {
@@ -115,9 +115,11 @@ export const TEACHER_ROOM_STATUS_META: Record<
   TeacherRoomStatus,
   { label: string; bg: string; color: string; border: string }
 > = {
-  WAITING: { label: "Chờ mở", bg: "#fff8de", color: "#8f6706", border: "#f3d473" },
+  WAITING: { label: "Chờ thi", bg: "#fff8de", color: "#8f6706", border: "#f3d473" },
   RUNNING: { label: "Đang thi", bg: "#e9faf2", color: "#257a55", border: "#9ee2c2" },
-  CLOSED: { label: "Đã kết thúc", bg: "#e9f7fd", color: "#1e6f91", border: "#9fd6ee" },
+  PAUSED: { label: "Tạm dừng", bg: "#fff1e0", color: "#a85200", border: "#f2be85" },
+  FINISHED: { label: "Đã kết thúc", bg: "#e9f7fd", color: "#1e6f91", border: "#9fd6ee" },
+  CLOSED: { label: "Đã đóng", bg: "#f6ecee", color: "#9b3342", border: "#e7b4bc" },
 };
 
 function ts(year: number, month: number, day: number, hour = 8, minute = 0) {

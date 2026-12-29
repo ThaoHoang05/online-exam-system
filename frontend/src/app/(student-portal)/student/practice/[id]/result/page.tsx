@@ -1,14 +1,13 @@
 import { Suspense } from "react";
 import { PageLoading } from "@/components/ui/PageLoading";
-import { ResultView } from "@/features/student/ResultView";
+import { PracticeResultView } from "@/features/student/PracticeResultView";
 
 export const metadata = { title: "Kết quả luyện tập" };
 
-export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default function Page({ params }: { params: Promise<{ id: string }> }) {
   return (
     <Suspense fallback={<PageLoading />}>
-      <ResultView mode="practice" targetId={id} />
+      {params.then(({ id }) => <PracticeResultView attemptId={id} />)}
     </Suspense>
   );
 }

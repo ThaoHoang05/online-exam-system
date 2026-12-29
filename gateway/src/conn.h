@@ -42,6 +42,7 @@ struct Conn {
     const char *closeReason; /* lý do đóng, để ghi log */
 };
 
+/* fd phải ở chế độ non-blocking sẵn: vòng lặp chỉ có một luồng, một lần recv/send chờ là treo mọi client */
 struct Conn *connNew(int fd, uint64_t id);
 void connFree(struct Conn *conn);
 void connMarkClose(struct Conn *conn, int mode, const char *reason);

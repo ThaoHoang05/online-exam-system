@@ -39,23 +39,33 @@ test('do dai gia 0x7FFFFFFF va 3 -> nem loi ngay khi co 4 byte', () => {
   assert.throws(() => new FrameDecoder().push(Buffer.from([0, 0, 0, 3])));
 });
 
-test('payload rong hop le, frame 9 byte', () => {
+test('payload rong hop le, frame 41 byte', () => {
   const data = encodeFrame(MSG.PING, 0, '');
-  assert.equal(data.length, 9);
+  assert.equal(data.length, 41);
   const out = new FrameDecoder().push(data);
   assert.equal(out[0].payload.length, 0);
 });
 
 test('big-endian: corrId 0xA1B2C3D4 giong ban C', () => {
   const data = encodeFrame(MSG.ECHO, 0xa1b2c3d4, 'x');
-  assert.deepEqual([...data.subarray(0, 9)], [0, 0, 0, 6, 0x05, 0xa1, 0xb2, 0xc3, 0xd4]);
+  assert.deepEqual([...data.subarray(0, 9)], [0, 0, 0, 38, 0x05, 0xa1, 0xb2, 0xc3, 0xd4]);
   assert.equal(new FrameDecoder().push(data)[0].corrId, 0xa1b2c3d4);
+});
+
+test('SHA-256: gia tri mau giong ban C; sua 1 bit bat ky -> nem loi', () => {
+  const data = encodeFrame(MSG.ECHO, 42, '{"a":1}');
+  assert.equal(data.subarray(9, 17).toString('hex'), 'ab5a0e1ba80292da');
+  for (let k = 4; k < data.length; k++) {
+    const bad = Buffer.from(data);
+    bad[k] ^= 1;
+    assert.throws(() => new FrameDecoder().push(bad), /SHA-256/);
+  }
 });
 
 test('gioi han payload theo tham so (client 1 MB)', () => {
   const header = Buffer.alloc(4);
-  header.writeUInt32BE(5 + 1024 * 1024 + 1, 0);
+  header.writeUInt32BE(37 + 1024 * 1024 + 1, 0);
   assert.throws(() => new FrameDecoder(1024 * 1024).push(header));
-  header.writeUInt32BE(5 + 1024 * 1024, 0);
+  header.writeUInt32BE(37 + 1024 * 1024, 0);
   assert.deepEqual(new FrameDecoder(1024 * 1024).push(header), []);
 });

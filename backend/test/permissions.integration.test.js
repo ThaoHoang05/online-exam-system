@@ -67,11 +67,11 @@ test('phan quyen tren CSDL that', { skip }, async (t) => {
 
   await t.test('FR-01: thi sinh bat dau phong -> FORBIDDEN, phong khong doi', async () => {
     expectError(await s1.send(CMD.ROOM_START, { roomId: roomA }), 'FORBIDDEN');
-    expectError(await admin.send(CMD.ROOM_START, { roomId: roomA }), 'FORBIDDEN');
     expectError(await A.send(CMD.ROOM_START, { roomId: roomB }), 'FORBIDDEN');
     assert.deepEqual([await roomStatus(roomA), await roomStatus(roomB)], ['WAITING', 'WAITING']);
     ok(await A.send(CMD.ROOM_START, { roomId: roomA }));
     assert.equal(await roomStatus(roomA), 'RUNNING');
+    ok(await admin.send(CMD.ROOM_START, { roomId: roomB }));   // admin quản lý mọi phòng
     ok(await admin.send(CMD.ROOM_CLOSE, { roomId: roomB }));
     expectError(await A.send(CMD.ROOM_CLOSE, { roomId: roomB }), 'FORBIDDEN');
   });

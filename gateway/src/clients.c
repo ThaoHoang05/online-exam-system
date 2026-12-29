@@ -14,6 +14,7 @@
 #include "gateway.h"
 #include "clock.h"
 #include "tcpopt.h"
+#include "log.h"
 
 static void reply(struct Conn *c, uint8_t type, uint32_t corrId, const char *json){
     connSendFrame(c, type, corrId, json, strlen(json));
@@ -36,7 +37,9 @@ struct Conn *clientFindById(uint64_t connId){
 static void closeClient(struct Conn *c){
     int fd = c->fd;
     const char *reason = c->closeReason ? c->closeReason : "unknown";
-    printf("#%llu %s closed: %s\n", (unsigned long long)c->id, c->ip, reason);
+    /* Client tự rời đi, hoặc gateway đang tắt, là chuyện thường; còn lại (hết giờ, frame hỏng...) thì cảnh báo */
+    int normal = strncmp(reason, "client ", 7) == 0 || strcmp(reason, "server shutdown") == 0;
+    logLine(normal ? LOG_INFO : LOG_WARN, "CLIENT", "#%llu %s closed: %s", (unsigned long long)c->id, c->ip, reason);
     backendNotifyClose(c, reason);
 
     pollerDel(gw.poller, fd);
@@ -77,11 +80,12 @@ void clientsAccept(int listenFd){
     for(;;){
         struct sockaddr_in addr;
         socklen_t len = sizeof(addr);
-        int fd = accept(listenFd, (struct sockaddr *)&addr, &len);
+        /* NONBLOCK đặt ngay lúc nhận, thay cho hai lời gọi fcntl; CLOEXEC: tiến trình con không giữ socket của client */
+        int fd = accept4(listenFd, (struct sockaddr *)&addr, &len, SOCK_NONBLOCK | SOCK_CLOEXEC);
         if(fd < 0){
             if(errno == EINTR || errno == ECONNABORTED) continue;
             if(errno == EAGAIN || errno == EWOULDBLOCK) return;
-            perror("accept");      /* EMFILE/ENFILE: hết fd, thử lại vòng sau */
+            logErrno("accept4");      /* EMFILE/ENFILE: hết fd, thử lại vòng sau */
             return;
         }
 
@@ -90,7 +94,7 @@ void clientsAccept(int listenFd){
 
         char why[64];
         if(admissionError(fd, addr.sin_addr.s_addr, why, sizeof(why)) != NULL){
-            printf("[security] reject %s: %s\n", ip, why);
+            logLine(LOG_WARN, "SECURITY", "reject %s: %s", ip, why);
             close(fd);
             continue;
         }
@@ -114,10 +118,13 @@ void clientsAccept(int listenFd){
         if(fd > gw.maxFdInUse) gw.maxFdInUse = fd;
         backendNotifyOpen(c);
 
-        char opts[160];
-        tcpDescribeOptions(fd, opts, sizeof(opts));
-        printf("#%llu %s:%d connected (fd %d, live %d) tcp: %s\n", (unsigned long long)c->id,
-               ip, ntohs(addr.sin_port), fd, gw.liveCount, opts);
+        logLine(LOG_OK, "CLIENT", "#%llu %s:%d connected (fd %d, live %d)", (unsigned long long)c->id,
+                ip, ntohs(addr.sin_port), fd, gw.liveCount);
+        if(c->id == 1){     /* kết nối nào cũng đặt giống nhau, nên chỉ in một lần để kiểm chứng */
+            char opts[160];
+            tcpDescribeOptions(fd, opts, sizeof(opts));
+            logLine(LOG_DIM, "CLIENT", "tcp options: %s", opts);
+        }
     }
 }
 
@@ -128,8 +135,8 @@ static void handleFrame(struct Conn *c, const struct Frame *f){
     char json[128];
 
     /* Không in payload: có thể chứa mật khẩu, token hoặc đáp án */
-    printf("#%llu <- %s(0x%02x) corrId=%u len=%zu\n", (unsigned long long)c->id,
-           frameTypeName(f->type), f->type, f->corrId, f->payloadLen);
+    logLine(f->type == MSG_PING ? LOG_DIM : LOG_INFO, "FRAME", "#%llu <- %s(0x%02x) corrId=%u len=%zu", (unsigned long long)c->id,
+            frameTypeName(f->type), f->type, f->corrId, f->payloadLen);
 
     switch(f->type){
         case MSG_HELLO:
@@ -174,6 +181,11 @@ static void processBuffer(struct Conn *c){
         if(r == FRAME_NEED_MORE) break;
         if(r == FRAME_BAD){
             connMarkClose(c, CONN_CLOSE_NOW, "bad frame length");
+            return;
+        }
+        if(r == FRAME_BAD_HASH){
+            logLine(LOG_ERROR, "SECURITY", "#%llu %s: SHA-256 mismatch, frame was altered", (unsigned long long)c->id, c->ip);
+            connMarkClose(c, CONN_CLOSE_NOW, "bad frame SHA-256");
             return;
         }
         handleFrame(c, &f);
@@ -281,5 +293,5 @@ void clientsCloseAll(void){
         closeClient(c);
         closed++;
     }
-    printf("closed %d connections\n", closed);
+    logLine(LOG_INFO, "SYSTEM", "closed %d connections", closed);
 }

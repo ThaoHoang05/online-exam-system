@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChiiBear, HachiCat } from "@/components/mascot/Mascots";
 import { isElectronRuntime, MSG, sendExamRequest } from "@/lib/examClient";
+import { getAttemptTimerState, useRoomsRealtime } from "@/lib/roomApi";
 import { LEVEL_LABELS, PRACTICE_SUBJECTS, SAMPLE_EXAM_QUESTIONS, STUDENT_ROOMS } from "./data";
 import styles from "./exam.module.css";
 
@@ -59,9 +60,11 @@ export function ExamWorkspace({
   const durationSec = mode === "exam" ? (room?.durationMin ?? 30) * 60 : 15 * 60;
   const startMonoRef = useRef<number | null>(null);
   const startWallRef = useRef<number>(0);
+  const syncRemainingMsRef = useRef<number>(durationSec * 1000);
   const serverOffsetMsRef = useRef<number>(0);
   const [remainingSec, setRemainingSec] = useState(durationSec);
   const [clockSynced, setClockSynced] = useState(false);
+  const [roomPaused, setRoomPaused] = useState(false);
 
   const [index, setIndex] = useState(0);
   const [online, setOnline] = useState(true);
@@ -107,17 +110,64 @@ export function ExamWorkspace({
     });
   }, []);
 
+  // Đồng bộ đồng hồ & trạng thái phòng (PAUSED / FINISHED / CLOSED) từ Backend
+  const syncAttemptTimer = useCallback(async () => {
+    if (mode !== "exam" || !isElectronRuntime()) return;
+    const t0 = performance.now();
+    try {
+      const snap = await getAttemptTimerState(targetId);
+      const rtt = performance.now() - t0;
+      const serverNowEst = snap.serverNow + rtt / 2;
+      serverOffsetMsRef.current = serverNowEst - Date.now();
+      setClockSynced(true);
+
+      if (snap.roomStatus === "PAUSED") {
+        setRoomPaused(true);
+        const frozenSec = Math.max(0, snap.remainingSeconds);
+        syncRemainingMsRef.current = frozenSec * 1000;
+        startMonoRef.current = performance.now();
+        setRemainingSec(frozenSec);
+        return;
+      }
+
+      if (snap.roomStatus === "FINISHED" || snap.roomStatus === "CLOSED" || snap.attemptStatus === "SUBMITTED" || snap.attemptStatus === "AUTO_SUBMITTED") {
+        router.replace(`/student/rooms/${targetId}?tab=result`);
+        return;
+      }
+
+      setRoomPaused(false);
+      const remMs =
+        typeof snap.endsAt === "number"
+          ? Math.max(0, snap.endsAt - serverNowEst)
+          : Math.max(0, snap.remainingSeconds * 1000);
+      syncRemainingMsRef.current = remMs;
+      startMonoRef.current = performance.now();
+      setRemainingSec(remMs / 1000);
+    } catch {
+      // ignore transient sync error while offline
+    }
+  }, [mode, router, targetId]);
+
+  useEffect(() => {
+    void syncAttemptTimer();
+  }, [syncAttemptTimer]);
+
+  useRoomsRealtime(() => {
+    void syncAttemptTimer();
+  }, mode === "exam", targetId);
+
   useEffect(() => {
     startMonoRef.current = performance.now();
     startWallRef.current = Date.now() + serverOffsetMsRef.current;
+    syncRemainingMsRef.current = durationSec * 1000;
     const id = window.setInterval(() => {
-      if (startMonoRef.current === null) return;
-      const elapsed = (performance.now() - startMonoRef.current) / 1000;
-      const left = Math.max(0, durationSec - elapsed);
+      if (roomPaused || startMonoRef.current === null) return;
+      const elapsedMs = performance.now() - startMonoRef.current;
+      const left = Math.max(0, (syncRemainingMsRef.current - elapsedMs) / 1000);
       setRemainingSec(left);
     }, 250);
     return () => window.clearInterval(id);
-  }, [durationSec]);
+  }, [durationSec, roomPaused]);
 
   useEffect(() => {
     const timers = timersRef.current;
@@ -623,7 +673,30 @@ export function ExamWorkspace({
         </aside>
       </div>
 
-      {confirmOpen && (
+      {roomPaused && (
+        <div
+          className={styles.backdrop}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Phòng thi đang tạm dừng"
+        >
+          <div className={`${styles.modal} animate-pop`}>
+            <ChiiBear size={78} mood="sleepy" />
+            <h2 style={{ margin: 0, fontSize: "1.4rem", fontWeight: 900, color: "#a85200" }}>
+              Phòng thi đang tạm dừng
+            </h2>
+            <p style={{ margin: 0, color: "var(--ink)", fontWeight: 700, fontSize: "1rem", lineHeight: 1.5 }}>
+              Giảng viên đã tạm dừng ca thi. Đồng hồ của bạn đã dừng ở{" "}
+              <strong>{formatClock(remainingSec)}</strong> và thao tác làm bài được khóa tạm thời.
+            </p>
+            <p style={{ margin: 0, color: "var(--ink-muted)", fontWeight: 600, fontSize: "0.9rem" }}>
+              Hệ thống sẽ tự mở lại ngay khi giảng viên tiếp tục phòng thi.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {confirmOpen && !roomPaused && (
         <div
           className={styles.backdrop}
           role="dialog"

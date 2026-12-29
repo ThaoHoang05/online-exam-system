@@ -40,7 +40,8 @@ static int sendAll(int fd, const void *data, size_t len){
 static int sendFrame(int fd, uint8_t type, uint32_t corrId, const char *payload){
     unsigned char hdr[FRAME_HEADER_SIZE];
     size_t n = strlen(payload);
-    frameWriteHeader(hdr, type, corrId, n);
+    const void *part = payload;
+    if(frameWriteHeader(hdr, type, corrId, 1, &part, &n) < 0) return -1;
     if(sendAll(fd, hdr, sizeof(hdr)) < 0) return -1;
     return sendAll(fd, payload, n);
 }
@@ -79,7 +80,7 @@ static int readAndPrint(int fd, struct StreamBuffer *sb){
         size_t used;
         int r = frameParse(sb->data + off, sb->len - off, &f, &used);
         if(r == FRAME_NEED_MORE) break;
-        if(r == FRAME_BAD){ result = -1; break; }
+        if(r < 0){ result = -1; break; }
         printf("\n<- %s #%u %.*s\n", frameTypeName(f.type), f.corrId, (int)f.payloadLen, f.payload);
         off += used;
         if(f.type == MSG_BYE_OK){ result = 0; break; }

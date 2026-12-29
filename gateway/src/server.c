@@ -20,6 +20,7 @@
 #include <arpa/inet.h>
 #include "gateway.h"
 #include "clock.h"
+#include "log.h"
 
 #define LISTEN_BACKLOG    512
 #define SWEEP_INTERVAL_MS 1000
@@ -74,9 +75,9 @@ static int openSignalFd(void){
     sigemptyset(&mask);
     sigaddset(&mask, SIGINT);
     sigaddset(&mask, SIGTERM);
-    if(sigprocmask(SIG_BLOCK, &mask, NULL) < 0){ perror("sigprocmask"); return -1; }
+    if(sigprocmask(SIG_BLOCK, &mask, NULL) < 0){ logErrno("sigprocmask"); return -1; }
     int fd = signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC);
-    if(fd < 0) perror("signalfd");
+    if(fd < 0) logErrno("signalfd");
     return fd;
 }
 
@@ -85,7 +86,7 @@ static int readSignals(int sigFd){
     struct signalfd_siginfo si;
     int stop = 0;
     while(read(sigFd, &si, sizeof(si)) == (ssize_t)sizeof(si)){
-        printf("received signal %u, shutting down\n", si.ssi_signo);
+        logLine(LOG_INFO, "SYSTEM", "received signal %u, shutting down", si.ssi_signo);
         stop = 1;
     }
     return stop;
@@ -93,7 +94,7 @@ static int readSignals(int sigFd){
 
 static int openListenSocket(int port){
     int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-    if(fd < 0){ perror("socket"); return -1; }
+    if(fd < 0){ logErrno("socket"); return -1; }
     int on = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
 
@@ -102,8 +103,8 @@ static int openListenSocket(int port){
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
     addr.sin_addr.s_addr = htonl(INADDR_ANY);
-    if(bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0){ perror("bind"); close(fd); return -1; }
-    if(listen(fd, LISTEN_BACKLOG) < 0){ perror("listen"); close(fd); return -1; }
+    if(bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0){ logErrno("bind"); close(fd); return -1; }
+    if(listen(fd, LISTEN_BACKLOG) < 0){ logErrno("listen"); close(fd); return -1; }
     return fd;
 }
 
@@ -125,14 +126,17 @@ int main(int argc, char *argv[]){
     gw.poller = pollerNew();
     if(gw.poller == NULL || pollerAdd(gw.poller, listenFd, POLLER_READ) < 0
        || pollerAdd(gw.poller, sigFd, POLLER_READ) < 0){
-        fprintf(stderr, "ERROR: cannot init poller\n");
+        logLine(LOG_ERROR, "SYSTEM", "cannot init poller");
         return -1;
     }
     backendInit();
 
-    printf("SERVER listening on %d: max %d clients, %d per IP, idle %d s, frame %d s, backend %s\n",
-           port, MAX_CLIENT, gw.maxPerIp, gw.idleTimeoutMs / 1000,
-           gw.frameTimeoutMs / 1000, gw.backendPath);
+    logBanner("EXAM GATEWAY");
+    logBannerRow("port", "%d", port);
+    logBannerRow("limits", "%d clients, %d per IP", MAX_CLIENT, gw.maxPerIp);
+    logBannerRow("timeouts", "idle %d s, frame %d s", gw.idleTimeoutMs / 1000, gw.frameTimeoutMs / 1000);
+    logBannerRow("backend", "%s", gw.backendPath);
+    logBannerEnd();
 
     backendConnect();     /* backend chưa chạy cũng không sao: gateway vẫn chạy, thử lại mỗi giây */
 
@@ -146,7 +150,7 @@ int main(int argc, char *argv[]){
         int n = pollerWait(gw.poller, wait > 0 ? (int)wait : 0, evs, MAX_EVENTS);
         if(n < 0){
             if(errno == EINTR) continue;
-            perror("poll");
+            logErrno("poll");
             break;
         }
 
@@ -177,6 +181,6 @@ int main(int argc, char *argv[]){
     pollerFree(gw.poller);
     close(listenFd);
     close(sigFd);
-    printf("server stopped\n");
+    logLine(LOG_INFO, "SYSTEM", "server stopped");
     return 0;
 }
