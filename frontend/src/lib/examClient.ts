@@ -63,6 +63,23 @@ export const MSG = {
   QUESTION_VISIBILITY: 0x3a,
   QUESTION_DELETE: 0x3c,
   MATRIX_CHECK: 0x3e,
+  // ---------------------------------------------------------------------------
+  // TEMPORARY placeholders for CV-22 (Rooms & Attempts).
+  // Swap these hex codes once Backend finalizes `frame.js` / `frame.h` (0x40..0x4F, 0x60..0x7E).
+  // ---------------------------------------------------------------------------
+  ROOM_LIST: 0x40,
+  ROOM_DETAIL: 0x42,
+  ROOM_CREATE: 0x44,
+  ROOM_UPDATE: 0x46,
+  ROOM_DELETE: 0x48,
+  ROOM_ROSTER_ADD: 0x4a,
+  ROOM_ROSTER_REMOVE: 0x4c,
+  ROOM_STATUS_CHANGE: 0x4e, // start / pause / resume / finish / close
+  ATTEMPT_START: 0x60,
+  ATTEMPT_STATE: 0x62,
+  ATTEMPT_SAVE_ANSWER: 0x64,
+  ATTEMPT_SUBMIT: 0x66,
+  ATTEMPT_RESULT: 0x68,
 } as const;
 
 export function isElectronRuntime(): boolean {

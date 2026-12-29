@@ -1,52 +1,85 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/Mascots";
 import { Dropdown, type DropdownOption } from "@/features/student/Dropdown";
-import { ACCENT_STYLES } from "@/features/student/data";
 import cardStyles from "@/features/student/cards.module.css";
 import {
-  INITIAL_TEACHER_ROOMS,
-  loadTeacherRooms,
-  OTHER_LECTURERS_RUNNING_ROOMS,
-  SYSTEM_MAX_RUNNING_ROOMS,
-  TEACHER_ROOM_STATUS_META,
-  type TeacherRoom,
-  type TeacherRoomStatus,
-} from "./teacherData";
+  countActiveSlots,
+  formatRoomDurationMin,
+  formatViDateTime,
+  listRooms,
+  ROOM_LIMITS,
+  ROOM_STATUS_META,
+  useRoomsRealtime,
+  type RoomStatus,
+  type RoomSummary,
+} from "@/lib/roomApi";
 
 const PAGE_SIZE = 10;
 
-const FILTER_OPTIONS: DropdownOption<"ALL" | TeacherRoomStatus>[] = [
+const FILTER_OPTIONS: DropdownOption<"ALL" | RoomStatus>[] = [
   { value: "ALL", label: "Tất cả trạng thái", dotColor: "#c9b5ae" },
+  { value: "WAITING", label: "Chờ thi", dotColor: "#ffd966" },
   { value: "RUNNING", label: "Đang thi", dotColor: "#6fd3a6" },
-  { value: "WAITING", label: "Chờ mở", dotColor: "#ffd966" },
-  { value: "CLOSED", label: "Đã kết thúc", dotColor: "#79c7e6" },
+  { value: "PAUSED", label: "Tạm dừng", dotColor: "#f29d4b" },
+  { value: "FINISHED", label: "Đã kết thúc", dotColor: "#79c7e6" },
+  { value: "CLOSED", label: "Đã đóng", dotColor: "#d96b7a" },
 ];
 
-function ThumbMascot({ accent }: { accent: string }) {
-  if (accent === "blue" || accent === "mint") return <HachiCat size={66} />;
-  if (accent === "yellow" || accent === "lavender") return <UsaBunny size={66} />;
+const ACCENT_CYCLE = [
+  { bg: "#fff2f6", text: "#c7486c", mascot: "bear" },
+  { bg: "#eaf7fd", text: "#1e78a8", mascot: "cat" },
+  { bg: "#fff8de", text: "#8f6706", mascot: "bunny" },
+  { bg: "#e9faf2", text: "#1d7a52", mascot: "cat" },
+] as const;
+
+function ThumbMascot({ index }: { index: number }) {
+  const kind = ACCENT_CYCLE[index % ACCENT_CYCLE.length].mascot;
+  if (kind === "cat") return <HachiCat size={66} />;
+  if (kind === "bunny") return <UsaBunny size={66} />;
   return <ChiiBear size={66} mood="study" />;
 }
 
 export function TeacherRoomsGrid() {
-  const [rooms, setRooms] = useState<TeacherRoom[]>(INITIAL_TEACHER_ROOMS);
-  const [filter, setFilter] = useState<"ALL" | TeacherRoomStatus>("ALL");
+  const [rooms, setRooms] = useState<RoomSummary[]>([]);
+  const [systemActiveSlots, setSystemActiveSlots] = useState(0);
+  const [maxRunningRooms, setMaxRunningRooms] = useState<number>(ROOM_LIMITS.MAX_CONCURRENT_ROOMS);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [filter, setFilter] = useState<"ALL" | RoomStatus>("ALL");
   const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    setRooms(loadTeacherRooms());
+  const fetchRooms = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    try {
+      const res = await listRooms({ scope: "MINE" });
+      setRooms(res.rooms);
+      setSystemActiveSlots(res.systemActiveSlots);
+      setMaxRunningRooms(res.maxRunningRooms || ROOM_LIMITS.MAX_CONCURRENT_ROOMS);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Không thể tải danh sách phòng thi từ máy chủ.");
+    } finally {
+      if (!silent) setLoading(false);
+    }
   }, []);
 
-  const myRunningCount = useMemo(
-    () => rooms.filter((r) => r.status === "RUNNING").length,
-    [rooms]
-  );
-  const systemRunningCount = myRunningCount + OTHER_LECTURERS_RUNNING_ROOMS;
+  useEffect(() => {
+    void fetchRooms(false);
+  }, [fetchRooms]);
+
+  // Tự cập nhật <= 2 giây qua Gateway NOTICE + polling fallback
+  useRoomsRealtime(() => {
+    void fetchRooms(true);
+  }, true);
+
+  // RUNNING + PAUSED đều chiếm suất phòng thi (CV-22 mục 2.1)
+  const myActiveSlots = useMemo(() => countActiveSlots(rooms), [rooms]);
 
   const filteredRooms = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -55,12 +88,16 @@ export function TeacherRoomsGrid() {
         const matchStatus = filter === "ALL" || room.status === filter;
         const matchQuery =
           !q ||
-          room.name.toLowerCase().includes(q) ||
+          room.title.toLowerCase().includes(q) ||
           room.subjectName.toLowerCase().includes(q) ||
-          room.code.toLowerCase().includes(q);
+          room.roomCode.toLowerCase().includes(q);
         return matchStatus && matchQuery;
       })
-      .sort((a, b) => a.openAtTs - b.openAtTs);
+      .sort((a, b) => {
+        const ta = a.scheduledStartAt ? new Date(a.scheduledStartAt).getTime() : 0;
+        const tb = b.scheduledStartAt ? new Date(b.scheduledStartAt).getTime() : 0;
+        return ta - tb;
+      });
   }, [rooms, filter, query]);
 
   const displayedRooms = filteredRooms.slice(0, visibleCount);
@@ -74,7 +111,6 @@ export function TeacherRoomsGrid() {
     if (!hasMore) return;
     const node = sentinelRef.current;
     if (!node) return;
-
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
@@ -98,7 +134,20 @@ export function TeacherRoomsGrid() {
 
       <div className={cardStyles.contentLayout}>
         <div>
-          {filteredRooms.length === 0 ? (
+          {loading ? (
+            <div className={cardStyles.emptyState}>
+              <ChiiBear size={64} mood="study" />
+              <p style={{ margin: 0 }}>Đang tải danh sách phòng thi từ máy chủ...</p>
+            </div>
+          ) : error ? (
+            <div className={cardStyles.emptyState}>
+              <ChiiBear size={68} mood="worried" />
+              <p style={{ margin: 0, color: "#9b3342", fontWeight: 800 }}>{error}</p>
+              <button type="button" className="cute-btn cute-btn-soft" onClick={() => void fetchRooms(false)}>
+                Thử tải lại
+              </button>
+            </div>
+          ) : filteredRooms.length === 0 ? (
             <div className={cardStyles.emptyState}>
               <ChiiBear size={68} mood="sleepy" />
               <p style={{ margin: 0 }}>Không tìm thấy phòng thi phù hợp.</p>
@@ -106,10 +155,10 @@ export function TeacherRoomsGrid() {
           ) : (
             <>
               <div className={cardStyles.list}>
-                {displayedRooms.map((room) => {
-                  const accent = ACCENT_STYLES[room.accent];
-                  const status = TEACHER_ROOM_STATUS_META[room.status];
-                  const activeStudents = room.students.filter((s) => !s.kicked).length;
+                {displayedRooms.map((room, idx) => {
+                  const accent = ACCENT_CYCLE[idx % ACCENT_CYCLE.length];
+                  const status = ROOM_STATUS_META[room.status];
+                  const durationMin = formatRoomDurationMin(room.durationSeconds);
 
                   return (
                     <Link
@@ -118,30 +167,42 @@ export function TeacherRoomsGrid() {
                       className={`${cardStyles.rowCard} animate-pop`}
                     >
                       <div className={cardStyles.rowThumb} style={{ background: accent.bg }}>
-                        <ThumbMascot accent={room.accent} />
+                        <ThumbMascot index={idx} />
                       </div>
 
                       <div className={cardStyles.rowBody}>
                         <div className={cardStyles.rowTitleLine}>
-                          <h2 className={cardStyles.rowTitle}>{room.name}</h2>
-                          <span
-                            className="cute-badge"
-                            style={{ background: status.bg, color: status.color, borderColor: status.border }}
-                          >
-                            {status.label}
-                          </span>
+                          <h2 className={cardStyles.rowTitle}>
+                            {room.roomCode} · {room.title}
+                          </h2>
+                          <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                            {room.batchId && (
+                              <span
+                                className="cute-badge"
+                                style={{ background: "#f2f0ff", color: "#533d9e", borderColor: "#cfc6f7" }}
+                              >
+                                Đợt {room.batchIndex ? `· Phòng ${room.batchIndex}` : ""}
+                              </span>
+                            )}
+                            <span
+                              className="cute-badge"
+                              style={{ background: status.bg, color: status.color, borderColor: status.border }}
+                            >
+                              {status.label}
+                            </span>
+                          </div>
                         </div>
 
                         <p className={cardStyles.rowSubjectLine} style={{ color: accent.text }}>
-                          {room.subjectName}
+                          {room.subjectName} · GV: {room.ownerName}
                         </p>
 
                         <p className={cardStyles.rowInfoLine}>
-                          {room.numQuestions} câu · {room.durationMin} phút · {activeStudents}/{room.maxParticipants} thí sinh
+                          {room.questionCount} câu · {durationMin} phút · {room.participantCount}/{room.maxParticipants} thí sinh
                         </p>
 
                         <p className={cardStyles.rowInfoLine}>
-                          Thời gian mở: {room.openAt}
+                          Mở: {formatViDateTime(room.scheduledStartAt)} → Kết thúc: {formatViDateTime(room.scheduledCloseAt)}
                         </p>
                       </div>
                     </Link>
@@ -182,7 +243,7 @@ export function TeacherRoomsGrid() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Tên phòng, môn học..."
+                placeholder="Mã phòng, tên phòng, môn học..."
                 className={cardStyles.searchInput}
               />
               {query && (
@@ -224,16 +285,16 @@ export function TeacherRoomsGrid() {
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span>Phòng của tôi</span>
-              <strong style={{ color: "#1e78a8" }}>{myRunningCount} / {SYSTEM_MAX_RUNNING_ROOMS}</strong>
+              <strong style={{ color: "#1e78a8" }}>{myActiveSlots} / {maxRunningRooms}</strong>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 6, borderTop: "1.5px dashed var(--border-strong)" }}>
               <span>Toàn hệ thống</span>
-              <strong style={{ color: systemRunningCount >= SYSTEM_MAX_RUNNING_ROOMS ? "#b93b4b" : "#1d7a52" }}>
-                {systemRunningCount} / {SYSTEM_MAX_RUNNING_ROOMS}
+              <strong style={{ color: systemActiveSlots >= maxRunningRooms ? "#b93b4b" : "#1d7a52" }}>
+                {systemActiveSlots} / {maxRunningRooms}
               </strong>
             </div>
-            <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--ink-muted)" }}>
-              Đang thi · Tối đa 50 SV / phòng
+            <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--ink-muted)", lineHeight: 1.45 }}>
+              Tính cả <strong>Đang thi + Tạm dừng</strong>. Tối đa {ROOM_LIMITS.MAX_STUDENTS_PER_ROOM} SV/phòng · cách nhau ≥ {ROOM_LIMITS.MIN_ROOM_GAP_MINUTES} phút.
             </div>
           </div>
         </aside>

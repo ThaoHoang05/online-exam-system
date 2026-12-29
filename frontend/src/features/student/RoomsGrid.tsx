@@ -1,47 +1,93 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/Mascots";
+import {
+  formatRoomDurationMin,
+  formatViDateTime,
+  listRooms,
+  ROOM_STATUS_META,
+  useRoomsRealtime,
+  type RoomStatus,
+  type RoomSummary,
+} from "@/lib/roomApi";
 import { Dropdown, type DropdownOption } from "./Dropdown";
-import { ACCENT_STYLES, ROOM_STATUS_META, STUDENT_ROOMS, type RoomStatus } from "./data";
 import styles from "./cards.module.css";
 
 const PAGE_SIZE = 10;
 
 const FILTER_OPTIONS: DropdownOption<"ALL" | RoomStatus>[] = [
   { value: "ALL", label: "Tất cả trạng thái", dotColor: "#c9b5ae" },
-  { value: "OPEN", label: "Đang mở", dotColor: "#6fd3a6" },
-  { value: "UPCOMING", label: "Sắp diễn ra", dotColor: "#ffd966" },
-  { value: "DONE", label: "Đã nộp bài", dotColor: "#79c7e6" },
-  { value: "ENDED", label: "Đã kết thúc", dotColor: "#b8a39c" },
+  { value: "RUNNING", label: "Đang thi", dotColor: "#6fd3a6" },
+  { value: "PAUSED", label: "Tạm dừng", dotColor: "#f29d4b" },
+  { value: "WAITING", label: "Chờ thi", dotColor: "#ffd966" },
+  { value: "FINISHED", label: "Đã kết thúc", dotColor: "#79c7e6" },
+  { value: "CLOSED", label: "Đã đóng", dotColor: "#d96b7a" },
 ];
 
-function ThumbMascot({ accent }: { accent: string }) {
-  if (accent === "blue" || accent === "mint") return <HachiCat size={66} />;
-  if (accent === "yellow" || accent === "lavender") return <UsaBunny size={66} />;
+const ACCENT_CYCLE = [
+  { bg: "#fff2f6", text: "#c7486c", kind: "bear" },
+  { bg: "#eaf7fd", text: "#1e78a8", kind: "cat" },
+  { bg: "#fff8de", text: "#8f6706", kind: "bunny" },
+  { bg: "#e9faf2", text: "#1d7a52", kind: "cat" },
+] as const;
+
+function ThumbMascot({ index }: { index: number }) {
+  const kind = ACCENT_CYCLE[index % ACCENT_CYCLE.length].kind;
+  if (kind === "cat") return <HachiCat size={66} />;
+  if (kind === "bunny") return <UsaBunny size={66} />;
   return <ChiiBear size={66} mood="happy" />;
 }
 
 export function RoomsGrid() {
+  const [rooms, setRooms] = useState<RoomSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<"ALL" | RoomStatus>("ALL");
   const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const [loadingMore, setLoadingMore] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
-  // Filter & sort strictly oldest -> newest by openAtTs
+  const fetchRooms = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    try {
+      const res = await listRooms({ scope: "STUDENT" });
+      setRooms(res.rooms);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Không thể tải danh sách phòng thi từ máy chủ.");
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchRooms(false);
+  }, [fetchRooms]);
+
+  useRoomsRealtime(() => {
+    void fetchRooms(true);
+  }, true);
+
   const filteredRooms = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return STUDENT_ROOMS.filter((room) => {
-      const matchStatus = filter === "ALL" || room.status === filter;
-      const matchQuery =
-        !q ||
-        room.name.toLowerCase().includes(q) ||
-        room.subject.toLowerCase().includes(q);
-      return matchStatus && matchQuery;
-    }).sort((a, b) => a.openAtTs - b.openAtTs);
-  }, [filter, query]);
+    return rooms
+      .filter((room) => {
+        const matchStatus = filter === "ALL" || room.status === filter;
+        const matchQuery =
+          !q ||
+          room.title.toLowerCase().includes(q) ||
+          room.subjectName.toLowerCase().includes(q) ||
+          room.roomCode.toLowerCase().includes(q);
+        return matchStatus && matchQuery;
+      })
+      .sort((a, b) => {
+        const ta = a.scheduledStartAt ? new Date(a.scheduledStartAt).getTime() : 0;
+        const tb = b.scheduledStartAt ? new Date(b.scheduledStartAt).getTime() : 0;
+        return ta - tb;
+      });
+  }, [rooms, filter, query]);
 
   const displayedRooms = filteredRooms.slice(0, visibleCount);
   const hasMore = visibleCount < filteredRooms.length;
@@ -51,26 +97,21 @@ export function RoomsGrid() {
   }, [filter, query]);
 
   useEffect(() => {
-    if (!hasMore || loadingMore) return;
+    if (!hasMore) return;
     const node = sentinelRef.current;
     if (!node) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
-          setLoadingMore(true);
-          window.setTimeout(() => {
-            setVisibleCount((prev) => Math.min(prev + PAGE_SIZE, filteredRooms.length));
-            setLoadingMore(false);
-          }, 360);
+          setVisibleCount((prev) => Math.min(prev + PAGE_SIZE, filteredRooms.length));
         }
       },
       { rootMargin: "120px" }
     );
-
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasMore, loadingMore, filteredRooms.length]);
+  }, [hasMore, filteredRooms.length]);
 
   return (
     <div className={styles.page}>
@@ -80,7 +121,20 @@ export function RoomsGrid() {
 
       <div className={styles.contentLayout}>
         <div>
-          {filteredRooms.length === 0 ? (
+          {loading ? (
+            <div className={styles.emptyState}>
+              <ChiiBear size={64} mood="study" />
+              <p style={{ margin: 0 }}>Đang tải danh sách phòng thi...</p>
+            </div>
+          ) : error ? (
+            <div className={styles.emptyState}>
+              <ChiiBear size={68} mood="worried" />
+              <p style={{ margin: 0, color: "#9b3342", fontWeight: 800 }}>{error}</p>
+              <button type="button" className="cute-btn cute-btn-soft" onClick={() => void fetchRooms(false)}>
+                Thử tải lại
+              </button>
+            </div>
+          ) : filteredRooms.length === 0 ? (
             <div className={styles.emptyState}>
               <ChiiBear size={68} mood="sleepy" />
               <p style={{ margin: 0 }}>Không tìm thấy phòng thi phù hợp.</p>
@@ -88,19 +142,20 @@ export function RoomsGrid() {
           ) : (
             <>
               <div className={styles.list}>
-                {displayedRooms.map((room) => {
-                  const accent = ACCENT_STYLES[room.accent];
+                {displayedRooms.map((room, idx) => {
+                  const accent = ACCENT_CYCLE[idx % ACCENT_CYCLE.length];
                   const status = ROOM_STATUS_META[room.status];
+                  const durationMin = formatRoomDurationMin(room.durationSeconds);
 
                   return (
                     <Link key={room.id} href={`/student/rooms/${room.id}`} className={`${styles.rowCard} animate-pop`}>
                       <div className={styles.rowThumb} style={{ background: accent.bg }}>
-                        <ThumbMascot accent={room.accent} />
+                        <ThumbMascot index={idx} />
                       </div>
 
                       <div className={styles.rowBody}>
                         <div className={styles.rowTitleLine}>
-                          <h2 className={styles.rowTitle}>{room.name}</h2>
+                          <h2 className={styles.rowTitle}>{room.title}</h2>
                           <span
                             className="cute-badge"
                             style={{ background: status.bg, color: status.color, borderColor: status.border }}
@@ -110,15 +165,18 @@ export function RoomsGrid() {
                         </div>
 
                         <p className={styles.rowSubjectLine} style={{ color: accent.text }}>
-                          {room.subject}
+                          {room.subjectName}
                         </p>
 
                         <p className={styles.rowInfoLine}>
-                          {room.numQuestions} câu · {room.durationMin} phút
+                          {room.questionCount} câu · {durationMin} phút
+                          {room.myAttemptStatus === "SUBMITTED" || room.myAttemptStatus === "AUTO_SUBMITTED"
+                            ? " · Đã nộp bài"
+                            : ""}
                         </p>
 
                         <p className={styles.rowInfoLine}>
-                          Thời gian mở: {room.openAt}
+                          Mở: {formatViDateTime(room.scheduledStartAt)} → Kết thúc: {formatViDateTime(room.scheduledCloseAt)}
                         </p>
                       </div>
                     </Link>

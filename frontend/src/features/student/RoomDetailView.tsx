@@ -2,64 +2,69 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ChiiBear, UsaBunny } from "@/components/mascot/Mascots";
-import { ACCENT_STYLES, STUDENT_ROOMS, type StudentRoomAttempt } from "./data";
+import {
+  formatRoomDurationMin,
+  formatViDateTime,
+  getRoomDetail,
+  ROOM_STATUS_META,
+  useRoomsRealtime,
+  type RoomDetail,
+} from "@/lib/roomApi";
 import styles from "./cards.module.css";
 
 type DetailTab = "exam" | "result";
 
-function parseViDateTime(raw: string): number | null {
-  // Format: "DD/MM/YYYY · HH:mm"
-  const parts = raw.split("·").map((s) => s.trim());
-  if (parts.length !== 2) return null;
-  const [d, m, y] = parts[0].split("/").map(Number);
-  const [hh, mm] = parts[1].split(":").map(Number);
-  if ([d, m, y, hh, mm].some((n) => Number.isNaN(n))) return null;
-  return new Date(y, m - 1, d, hh, mm).getTime();
-}
-
-function formatDurationDiff(startedAt: string, submittedAt: string, fallbackMin: number): string {
-  const start = parseViDateTime(startedAt);
-  const end = parseViDateTime(submittedAt);
-  if (start === null || end === null || end < start) {
-    return `${fallbackMin} phút`;
-  }
-  const totalMin = Math.round((end - start) / 60000);
-  if (totalMin < 60) return `${totalMin} phút`;
-  const h = Math.floor(totalMin / 60);
-  const m = totalMin % 60;
-  return m > 0 ? `${h} giờ ${m} phút` : `${h} giờ`;
-}
-
 export function RoomDetailView({ roomId }: { roomId: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const room = STUDENT_ROOMS.find((r) => r.id === roomId);
   const initialTab: DetailTab = searchParams.get("tab") === "result" ? "result" : "exam";
+
+  const [room, setRoom] = useState<RoomDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DetailTab>(initialTab);
-  const [submittedAttempt, setSubmittedAttempt] = useState<StudentRoomAttempt | null>(null);
   const [starting, setStarting] = useState(false);
 
-  useEffect(() => {
-    try {
-      const raw = sessionStorage.getItem(`chii-attempt-${roomId}`);
-      if (raw) {
-        setSubmittedAttempt(JSON.parse(raw) as StudentRoomAttempt);
-        if (searchParams.get("tab") === "result") {
-          setActiveTab("result");
-        }
+  const fetchRoom = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const detail = await getRoomDetail(roomId);
+        setRoom(detail);
+        setError(null);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Không thể tải thông tin phòng thi.");
+      } finally {
+        if (!silent) setLoading(false);
       }
-    } catch {
-      // ignore storage errors
-    }
-  }, [roomId, searchParams]);
+    },
+    [roomId]
+  );
 
-  if (!room) {
+  useEffect(() => {
+    void fetchRoom(false);
+  }, [fetchRoom]);
+
+  useRoomsRealtime(() => {
+    void fetchRoom(true);
+  }, true, roomId);
+
+  if (loading) {
+    return (
+      <div className={styles.emptyState}>
+        <ChiiBear size={68} mood="study" />
+        <p style={{ margin: 0 }}>Đang tải chi tiết phòng thi...</p>
+      </div>
+    );
+  }
+
+  if (error || !room) {
     return (
       <div className={styles.emptyState}>
         <ChiiBear size={76} mood="worried" />
-        <h2 style={{ margin: 0, color: "var(--ink)" }}>Không tìm thấy phòng thi này</h2>
+        <h2 style={{ margin: 0, color: "var(--ink)" }}>{error || "Không tìm thấy phòng thi này"}</h2>
         <Link href="/student/rooms" className="cute-btn cute-btn-primary">
           ← Quay lại danh sách phòng
         </Link>
@@ -67,22 +72,20 @@ export function RoomDetailView({ roomId }: { roomId: string }) {
     );
   }
 
-  const accent = ACCENT_STYLES[room.accent];
-  const attempt = submittedAttempt ?? room.attempt;
-  const hasResult = Boolean(attempt);
-  const canStart = room.status === "OPEN" && !hasResult;
+  const statusMeta = ROOM_STATUS_META[room.status];
+  const durationMin = formatRoomDurationMin(room.durationSeconds);
+  const mySubmission = room.participants[0]?.submission ?? null;
+  const hasResult = Boolean(mySubmission);
+  const canStart = room.status === "RUNNING" && !hasResult;
 
   function handleStartExam() {
     if (!room || !canStart) return;
     setStarting(true);
-    setTimeout(() => {
-      router.push(`/student/exams/${room.id}`);
-    }, 250);
+    router.push(`/student/exams/${room.id}`);
   }
 
   return (
     <div className={styles.detailWrap}>
-      {/* Clean classic underline tabs matching reference */}
       <div className={styles.detailTabs} role="tablist" aria-label="Chi tiết phòng thi">
         <button
           type="button"
@@ -116,11 +119,20 @@ export function RoomDetailView({ roomId }: { roomId: string }) {
       <article className={`${styles.detailCard} animate-pop`}>
         <div className={styles.detailHeader}>
           <div>
+            <span
+              className="cute-badge"
+              style={{ background: statusMeta.bg, color: statusMeta.color, borderColor: statusMeta.border, marginBottom: 8, display: "inline-flex" }}
+            >
+              {statusMeta.label}
+            </span>
             <h1 style={{ margin: 0, fontSize: "clamp(1.6rem, 2.8vw, 2.1rem)", fontWeight: 900, lineHeight: 1.25 }}>
-              {room.name}
+              {room.title}
             </h1>
-            <p style={{ margin: "14px 0 0", color: "var(--ink)", fontWeight: 700, fontSize: "1.05rem", lineHeight: 1.5 }}>
-              <strong style={{ color: accent.text }}>{room.subject}</strong> · {room.numQuestions} câu · {room.durationMin} phút · Mở: {room.openAt}
+            <p style={{ margin: "12px 0 0", color: "var(--ink)", fontWeight: 700, fontSize: "1.03rem", lineHeight: 1.5 }}>
+              {room.subjectName} · {room.questionCount} câu · {durationMin} phút
+            </p>
+            <p style={{ margin: "4px 0 0", color: "var(--ink-muted)", fontWeight: 700, fontSize: "0.94rem" }}>
+              Mở: {formatViDateTime(room.scheduledStartAt)} → Kết thúc: {formatViDateTime(room.scheduledCloseAt)}
             </p>
           </div>
           <UsaBunny size={72} />
@@ -128,31 +140,29 @@ export function RoomDetailView({ roomId }: { roomId: string }) {
 
         {activeTab === "exam" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-            {/* Section 1: Hướng dẫn thi cơ bản */}
             <section className={styles.sectionBox}>
               <h2 className={styles.sectionLabel} style={{ fontSize: "1.16rem", fontWeight: 800 }}>
                 Hướng dẫn làm bài
               </h2>
               <ul className={styles.guideList}>
                 <li>
-                  Mỗi khi chọn, đổi hoặc bỏ chọn đáp án, hệ thống sẽ <strong>tự động lưu ngay</strong> lên máy chủ (có trạng thái xác nhận ở từng câu).
+                  Mỗi khi chọn hoặc thay đổi đáp án, hãy nhấn nút <strong>Lưu đáp án</strong> để ghi nhận chính thức lên máy chủ (câu đã lưu sẽ chuyển sang màu xanh biển).
                 </li>
                 <li>
-                  Bạn có thể bấm <strong>Đánh dấu xem lại (cờ)</strong> ở bất kỳ câu nào để dễ quay lại kiểm tra trước khi nộp.
+                  Bạn có thể bấm <strong>Đánh dấu xem lại (cờ)</strong> ở bất kỳ câu nào (đổi sang màu vàng) để kiểm tra lại trước khi nộp.
                 </li>
                 <li>
-                  <strong>Đồng hồ đếm ngược</strong> được đồng bộ theo giờ máy chủ; khi hết giờ hệ thống sẽ tự động khóa và nộp bài với các câu đã lưu.
+                  <strong>Đồng hồ đếm ngược</strong> được đồng bộ hoàn toàn theo máy chủ (`deadline = min(bắt đầu + thời lượng, giờ kết thúc phòng)`). Nếu giảng viên <strong>tạm dừng phòng</strong>, đồng hồ sẽ dừng và thao tác làm bài được khóa tạm thời.
                 </li>
                 <li>
-                  Khi mất kết nối mạng, bài thi <strong>không bị nộp sớm</strong>; các thay đổi sẽ tạm lưu trên máy và đồng bộ lại khi có mạng.
+                  Khi hết thời gian làm bài, hệ thống sẽ tự động khóa và nộp bài (<code>AUTO_SUBMITTED</code>) với các đáp án đã lưu.
                 </li>
                 <li>
-                  Nhấn nút <strong>Nộp bài</strong> khi hoàn tất — hệ thống sẽ hiện hộp thoại xác nhận và báo số câu chưa làm trước khi chốt bài.
+                  Nhấn nút <strong>Nộp bài</strong> khi hoàn tất — hệ thống sẽ hiện hộp thoại xác nhận trước khi chốt bài.
                 </li>
               </ul>
             </section>
 
-            {/* Section 2: Nút bắt đầu thi */}
             <section className={styles.joinBox}>
               <div>
                 <div style={{ fontWeight: 800, fontSize: "1.16rem", color: "var(--ink)", marginBottom: 4 }}>
@@ -160,18 +170,26 @@ export function RoomDetailView({ roomId }: { roomId: string }) {
                     ? "Sẵn sàng bắt đầu làm bài"
                     : hasResult
                       ? "Bạn đã hoàn thành bài thi này"
-                      : room.status === "UPCOMING"
-                        ? "Phòng thi chưa tới giờ mở"
-                        : "Phòng thi đã kết thúc"}
+                      : room.status === "WAITING"
+                        ? "Phòng thi đang chờ giảng viên mở"
+                        : room.status === "PAUSED"
+                          ? "Phòng thi đang tạm dừng"
+                          : room.status === "CLOSED"
+                            ? "Phòng thi đã bị đóng chủ động"
+                            : "Phòng thi đã kết thúc"}
                 </div>
-                <div style={{ fontSize: "1rem", fontWeight: 600, color: "var(--ink)" }}>
+                <div style={{ fontSize: "0.98rem", fontWeight: 600, color: "var(--ink)" }}>
                   {canStart
-                    ? `Thời lượng làm bài: ${room.durationMin} phút · ${room.numQuestions} câu hỏi.`
+                    ? `Thời lượng tối đa: ${durationMin} phút · Hạn đóng phòng: ${formatViDateTime(room.scheduledCloseAt)}.`
                     : hasResult
-                      ? "Hãy chuyển sang tab Kết quả ở trên để xem chi tiết điểm và thời gian làm bài."
-                      : room.status === "UPCOMING"
-                        ? `Bạn có thể bắt đầu thi từ ${room.openAt}.`
-                        : `Phòng thi đã đóng lúc ${room.closeAt}.`}
+                      ? "Hãy chuyển sang tab Kết quả ở trên để xem chi tiết thời gian và số câu đúng."
+                      : room.status === "WAITING"
+                        ? `Lịch mở dự kiến: ${formatViDateTime(room.scheduledStartAt)}.`
+                        : room.status === "PAUSED"
+                          ? "Vui lòng chờ giảng viên tiếp tục ca thi để làm bài."
+                          : room.closedReason
+                            ? `Lý do: ${room.closedReason}`
+                            : `Phòng thi đã kết thúc lúc ${formatViDateTime(room.finishedAt || room.scheduledCloseAt)}.`}
                 </div>
               </div>
 
@@ -188,108 +206,91 @@ export function RoomDetailView({ roomId }: { roomId: string }) {
                     ? "Bắt đầu thi →"
                     : hasResult
                       ? "Đã hoàn thành"
-                      : room.status === "UPCOMING"
+                      : room.status === "WAITING"
                         ? "Chưa mở"
-                        : "Đã kết thúc"}
+                        : room.status === "PAUSED"
+                          ? "Đang tạm dừng"
+                          : room.status === "CLOSED"
+                            ? "Đã đóng"
+                            : "Đã kết thúc"}
               </button>
             </section>
           </div>
         )}
 
-        {activeTab === "result" && attempt && (
+        {activeTab === "result" && mySubmission && (
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <div className={styles.resultPanel}>
               <div className={styles.resultGroup}>
                 <h2 className={styles.resultGroupTitle}>Thời gian làm bài</h2>
                 <div className={styles.resultRow}>
                   <span>Thời gian bắt đầu</span>
-                  <span className={styles.resultValue}>{attempt.startedAt}</span>
+                  <span className={styles.resultValue}>{formatViDateTime(mySubmission.startedAt)}</span>
                 </div>
                 <div className={styles.resultRow}>
                   <span>Thời gian nộp bài</span>
-                  <span className={styles.resultValue}>{attempt.submittedAt}</span>
+                  <span className={styles.resultValue}>{formatViDateTime(mySubmission.submittedAt)}</span>
                 </div>
                 <div className={styles.resultRow} style={{ paddingTop: 10, borderTop: "1.5px dashed var(--border-strong)" }}>
-                  <span>Thời gian thi</span>
-                  <span className={styles.resultValue} style={{ color: accent.text }}>
-                    {formatDurationDiff(attempt.startedAt, attempt.submittedAt, attempt.durationUsedMin)}
+                  <span>Trạng thái nộp</span>
+                  <span className={styles.resultValue}>
+                    {mySubmission.status === "AUTO_SUBMITTED" ? "Tự động nộp khi hết giờ" : "Nộp bài chủ động"}
                   </span>
                 </div>
               </div>
 
               <div className={styles.resultGroup}>
                 <h2 className={styles.resultGroupTitle}>Thống kê câu trả lời</h2>
-
                 <div className={styles.resultStatBlock}>
                   <div className={styles.resultRow}>
                     <span>Số câu đã điền</span>
                     <span className={styles.resultValue}>
-                      {attempt.answeredCount} / {attempt.totalQuestions} câu
+                      {mySubmission.answeredCount} / {mySubmission.totalCount} câu
                     </span>
                   </div>
                   <div className={styles.resultBarTrack}>
                     <div
                       className={styles.resultBarFillBlue}
-                      style={{
-                        width: `${Math.round((attempt.answeredCount / attempt.totalQuestions) * 100)}%`,
-                      }}
+                      style={{ width: `${Math.round((mySubmission.answeredCount / Math.max(1, mySubmission.totalCount)) * 100)}%` }}
                     />
                   </div>
                 </div>
-
                 <div className={styles.resultStatBlock}>
                   <div className={styles.resultRow}>
                     <span>Số câu đúng</span>
                     <span className={styles.resultValue}>
-                      {attempt.correctCount} / {attempt.totalQuestions} câu
+                      {mySubmission.correctCount} / {mySubmission.totalCount} câu
                     </span>
                   </div>
                   <div className={styles.resultBarTrack}>
                     <div
                       className={styles.resultBarFillMint}
-                      style={{
-                        width: `${Math.round((attempt.correctCount / attempt.totalQuestions) * 100)}%`,
-                      }}
+                      style={{ width: `${Math.round((mySubmission.correctCount / Math.max(1, mySubmission.totalCount)) * 100)}%` }}
                     />
                   </div>
                 </div>
               </div>
             </div>
 
-            <section
-              className={styles.joinBox}
-              style={{
-                background: attempt.released ? "var(--blue-soft)" : "#f4efec",
-                borderColor: attempt.released ? "#b7e1f2" : "var(--border-strong)",
-              }}
-            >
+            <section className={styles.joinBox}>
               <div>
-                <div style={{ fontWeight: 800, fontSize: "1.12rem", color: "var(--ink)", marginBottom: 4 }}>
-                  {attempt.released
-                    ? "Xem lại chi tiết bài làm"
-                    : "Không được xem chi tiết bài làm"}
+                <div style={{ fontWeight: 800, fontSize: "1.08rem", marginBottom: 4 }}>
+                  {room.allowReview ? "Xem chi tiết bài làm" : "Giảng viên chưa mở xem lại bài làm"}
                 </div>
-                <div style={{ fontSize: "0.98rem", fontWeight: 600, color: "var(--ink)" }}>
-                  {attempt.released
-                    ? "Giảng viên đã cho phép xem lại đáp án và lời giải của phòng thi này."
-                    : "Giảng viên chưa cho phép xem lại chi tiết bài làm của phòng thi này."}
+                <div style={{ fontSize: "0.95rem", fontWeight: 600 }}>
+                  {room.allowReview
+                    ? "Nhấn nút bên cạnh để xem lại đáp án bạn đã chọn và lời giải."
+                    : "Chức năng xem chi tiết bài làm hiện đang khóa đối với phòng thi này."}
                 </div>
               </div>
-
-              {attempt.released ? (
-                <Link href={`/student/exams/${attempt.attemptId}/result`} className="cute-btn cute-btn-blue">
-                  Xem chi tiết bài làm →
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  className="cute-btn cute-btn-blue"
-                  disabled
-                  style={{ opacity: 0.45, cursor: "not-allowed", filter: "grayscale(0.3)" }}
-                >
-                  Không được xem
-                </button>
-              )}
+              <Link
+                href={room.allowReview ? `/student/exams/${room.id}/result` : "#"}
+                aria-disabled={!room.allowReview}
+                className="cute-btn cute-btn-blue"
+                style={!room.allowReview ? { opacity: 0.45, pointerEvents: "none" } : undefined}
+              >
+                {room.allowReview ? "Xem chi tiết bài làm →" : "Không được xem"}
+              </Link>
             </section>
           </div>
         )}

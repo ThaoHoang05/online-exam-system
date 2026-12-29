@@ -286,47 +286,104 @@ async function main() {
     }
     console.log(`Questions: existing=${existingQ}, inserted=${insertedQ}.`);
 
-    // 5. Seed 8 sample exam rooms (3 CLOSED, 3 RUNNING <= 5 limit, 2 WAITING)
+    // 5. Seed 8 sample exam rooms (2 FINISHED, 1 CLOSED, 2 RUNNING, 1 PAUSED, 2 WAITING in 1 batch)
+    //    Active slot usage = 2 RUNNING + 1 PAUSED = 3 / 5 (<= global limit 5).
+    //    WAITING batch demonstrates 1 import of 75 students split into 2 rooms (50 + 25).
+    const waitingBatchId = '22222222-2222-4222-8222-222222222201';
     const roomsDef = [
-      { code: 'MMT-GK01', title: 'Giữa kỳ Mạng máy tính (Tầng 1-3)', owner: 'gv01', subject: 'SUBJ-MMT', status: 'CLOSED', duration: 2400, qCount: 20, allowReview: true, rosterCount: 45, offsetHours: -96 },
-      { code: 'CSDL-QZ2', title: 'Kiểm tra SQL & Thiết kế E-R', owner: 'gv02', subject: 'SUBJ-CSDL', status: 'CLOSED', duration: 1800, qCount: 15, allowReview: true, rosterCount: 40, offsetHours: -72 },
-      { code: 'CTDL-QZ1', title: 'Quiz Độ phức tạp & Cây BST', owner: 'gv04', subject: 'SUBJ-CTDL', status: 'CLOSED', duration: 1500, qCount: 15, allowReview: false, rosterCount: 38, offsetHours: -48 },
-      { code: 'MMT-RUN1', title: 'Kiểm tra IPv4/CIDR & Định tuyến', owner: 'gv01', subject: 'SUBJ-MMT', status: 'RUNNING', duration: 2700, qCount: 20, allowReview: true, rosterCount: 40, offsetHours: -0.25 },
-      { code: 'HDH-RUN2', title: 'Thực hành Tiến trình & Lập lịch CPU', owner: 'gv03', subject: 'SUBJ-HDH', status: 'RUNNING', duration: 2400, qCount: 20, allowReview: true, rosterCount: 36, offsetHours: -0.2 },
-      { code: 'KTMT-RUN3', title: 'Kiểm tra Pipeline & Bộ nhớ Cache', owner: 'gv06', subject: 'SUBJ-KTMT', status: 'RUNNING', duration: 2100, qCount: 18, allowReview: true, rosterCount: 32, offsetHours: -0.1 },
-      { code: 'CNPM-WAIT1', title: 'Kiểm tra Agile/Scrum & UML', owner: 'gv05', subject: 'SUBJ-CNPM', status: 'WAITING', duration: 1800, qCount: 15, allowReview: true, rosterCount: 36, offsetHours: 24 },
-      { code: 'CSDL-WAIT2', title: 'Cuối kỳ Cơ sở dữ liệu (Ca 1)', owner: 'gv07', subject: 'SUBJ-CSDL', status: 'WAITING', duration: 3600, qCount: 30, allowReview: false, rosterCount: 42, offsetHours: 48 },
+      { code: 'MMT-GK01', title: 'Giữa kỳ Mạng máy tính (Tầng 1-3)', owner: 'gv01', subject: 'SUBJ-MMT', status: 'FINISHED', duration: 2400, qCount: 20, allowReview: true, rosterCount: 45, offsetHours: -96, windowHours: 2, finished: true },
+      { code: 'CSDL-QZ2', title: 'Kiểm tra SQL & Thiết kế E-R', owner: 'gv02', subject: 'SUBJ-CSDL', status: 'FINISHED', duration: 1800, qCount: 15, allowReview: true, rosterCount: 40, offsetHours: -72, windowHours: 1.5, finished: true },
+      { code: 'CTDL-QZ1', title: 'Quiz Độ phức tạp & Cây BST', owner: 'gv04', subject: 'SUBJ-CTDL', status: 'CLOSED', duration: 1500, qCount: 15, allowReview: false, rosterCount: 38, offsetHours: -48, windowHours: 1.5, closedReason: 'Phát hiện lỗi đề ở câu 7, chủ động đóng phòng và bảo lưu kết quả.' },
+      { code: 'MMT-RUN1', title: 'Kiểm tra IPv4/CIDR & Định tuyến', owner: 'gv01', subject: 'SUBJ-MMT', status: 'RUNNING', duration: 2700, qCount: 20, allowReview: true, rosterCount: 40, offsetHours: -0.25, windowHours: 2 },
+      { code: 'HDH-RUN2', title: 'Thực hành Tiến trình & Lập lịch CPU', owner: 'gv03', subject: 'SUBJ-HDH', status: 'RUNNING', duration: 2400, qCount: 20, allowReview: true, rosterCount: 36, offsetHours: -0.2, windowHours: 2 },
+      { code: 'KTMT-PAU3', title: 'Kiểm tra Pipeline & Bộ nhớ Cache', owner: 'gv06', subject: 'SUBJ-KTMT', status: 'PAUSED', duration: 2100, qCount: 18, allowReview: true, rosterCount: 32, offsetHours: -0.15, windowHours: 2, paused: true },
+      { code: 'CSDL-W01', title: 'Cuối kỳ Cơ sở dữ liệu — Phòng 1', owner: 'gv07', subject: 'SUBJ-CSDL', status: 'WAITING', duration: 3600, qCount: 30, allowReview: false, rosterCount: 50, offsetHours: 48, windowHours: 2, batchId: waitingBatchId, batchIndex: 1 },
+      { code: 'CSDL-W02', title: 'Cuối kỳ Cơ sở dữ liệu — Phòng 2', owner: 'gv07', subject: 'SUBJ-CSDL', status: 'WAITING', duration: 3600, qCount: 30, allowReview: false, rosterCount: 25, offsetHours: 48, windowHours: 2, batchId: waitingBatchId, batchIndex: 2 },
     ];
+
+    // Check whether 007 columns exist before populating them (safe on both 006 and 007).
+    const { rows: roomCols } = await client.query(
+      `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'exam_rooms'`
+    );
+    const has007 = roomCols.some((c) => c.column_name === 'batch_id');
+
+    const batchRosterPool = shuffle(studentIds, roomRand).slice(0, 75);
 
     for (const r of roomsDef) {
       const startAt = new Date(Date.now() + r.offsetHours * 3600 * 1000);
-      const closeAt = new Date(startAt.getTime() + (r.duration + 1800) * 1000);
-      const endsAt = r.status === 'WAITING' ? null : new Date(startAt.getTime() + r.duration * 1000);
+      const closeAt = new Date(startAt.getTime() + r.windowHours * 3600 * 1000);
+      const endsAt = r.status === 'WAITING' ? null : closeAt;
+      const pausedAt = r.paused ? new Date(Date.now() - 3 * 60 * 1000) : null;
+      const finishedAt = r.finished ? closeAt : null;
+      const closedAt = r.status === 'CLOSED' ? closeAt : null;
 
-      const { rows: [roomRow] } = await client.query(
-        `INSERT INTO public.exam_rooms
-           (room_code, title, owner_id, subject_id, status, scheduled_start_at, scheduled_close_at, started_at, ends_at, duration_seconds, question_count, allow_review)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-         ON CONFLICT (room_code) DO UPDATE SET title = EXCLUDED.title
-         RETURNING id`,
-        [
-          r.code,
-          r.title,
-          teacherIds[r.owner],
-          subjectCodeToId.get(r.subject),
-          r.status,
-          startAt,
-          closeAt,
-          r.status === 'WAITING' ? null : startAt,
-          endsAt,
-          r.duration,
-          r.qCount,
-          r.allowReview,
-        ]
-      );
+      let roomRow;
+      if (has007) {
+        ({ rows: [roomRow] } = await client.query(
+          `INSERT INTO public.exam_rooms
+             (room_code, title, owner_id, subject_id, status, scheduled_start_at, scheduled_close_at, started_at, ends_at, paused_at, finished_at, closed_at, closed_by, closed_reason, duration_seconds, question_count, allow_review, batch_id, batch_index)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+           ON CONFLICT (room_code) DO UPDATE SET title = EXCLUDED.title, status = EXCLUDED.status
+           RETURNING id`,
+          [
+            r.code,
+            r.title,
+            teacherIds[r.owner],
+            subjectCodeToId.get(r.subject),
+            r.status,
+            startAt,
+            closeAt,
+            r.status === 'WAITING' ? null : startAt,
+            endsAt,
+            pausedAt,
+            finishedAt,
+            closedAt,
+            r.status === 'CLOSED' ? teacherIds[r.owner] : null,
+            r.closedReason || null,
+            r.duration,
+            r.qCount,
+            r.allowReview,
+            r.batchId || null,
+            r.batchIndex || null,
+          ]
+        ));
+      } else {
+        ({ rows: [roomRow] } = await client.query(
+          `INSERT INTO public.exam_rooms
+             (room_code, title, owner_id, subject_id, status, scheduled_start_at, scheduled_close_at, started_at, ends_at, duration_seconds, question_count, allow_review)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+           ON CONFLICT (room_code) DO UPDATE SET title = EXCLUDED.title, status = EXCLUDED.status
+           RETURNING id`,
+          [
+            r.code,
+            r.title,
+            teacherIds[r.owner],
+            subjectCodeToId.get(r.subject),
+            r.status,
+            startAt,
+            closeAt,
+            r.status === 'WAITING' ? null : startAt,
+            endsAt,
+            r.duration,
+            r.qCount,
+            r.allowReview,
+          ]
+        ));
+      }
 
-      // Randomly pick 32-45 students from the 200-student pool
-      const roster = shuffle(studentIds, roomRand).slice(0, r.rosterCount);
+      if (has007 && r.paused) {
+        await client.query(
+          `INSERT INTO public.room_pause_history (room_id, paused_at, paused_by, reason)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (room_id) WHERE resumed_at IS NULL DO NOTHING`,
+          [roomRow.id, pausedAt, teacherIds[r.owner], 'Tạm dừng kiểm tra sự cố mạng cục bộ.']
+        );
+      }
+
+      // Batch rooms partition 75 distinct students into 50 + 25; other rooms pick 32-45 randomly.
+      const roster = r.batchId
+        ? batchRosterPool.slice(r.batchIndex === 1 ? 0 : 50, r.batchIndex === 1 ? 50 : 75)
+        : shuffle(studentIds, roomRand).slice(0, r.rosterCount);
       for (const st of roster) {
         await client.query(
           `INSERT INTO public.room_participants (room_id, user_id, status)
@@ -336,8 +393,8 @@ async function main() {
         );
       }
 
-      // Realistic sample submitted attempts for CLOSED rooms
-      if (r.status === 'CLOSED') {
+      // Realistic sample submitted attempts for FINISHED & CLOSED rooms
+      if (r.status === 'FINISHED' || r.status === 'CLOSED') {
         for (let i = 0; i < roster.length; i++) {
           const st = roster[i];
           const minCorrect = Math.floor(r.qCount * 0.35);
