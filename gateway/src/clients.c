@@ -176,6 +176,11 @@ static void processBuffer(struct Conn *c){
             connMarkClose(c, CONN_CLOSE_NOW, "bad frame length");
             return;
         }
+        if(r == FRAME_BAD_HASH){
+            printf("[security] #%llu %s: SHA-256 mismatch, frame was altered\n", (unsigned long long)c->id, c->ip);
+            connMarkClose(c, CONN_CLOSE_NOW, "bad frame SHA-256");
+            return;
+        }
         handleFrame(c, &f);
         off += used;
         if(c->closing != CONN_OPEN) break;

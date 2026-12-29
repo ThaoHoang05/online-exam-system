@@ -6,15 +6,12 @@ const net = require("node:net");
 const path = require("node:path");
 
 const { GatewayClient } = require("./gatewayClient.cjs");
-const { MSG } = require(path.join(__dirname, "../../backend/frame.js"));
+const { CLIENT_MAX_PAYLOAD, encodeFrame, FrameDecoder } = require(path.join(__dirname, "../../backend/frame.js"));
 
 const WEB_URL = process.env.EXAM_WEB_URL || "http://localhost:3000";
 const GATEWAY_HOST = process.env.EXAM_GATEWAY_HOST || "127.0.0.1";
 const GATEWAY_PORT = Number(process.env.EXAM_GATEWAY_PORT || "5500");
 
-const HEADER_SIZE = 9;
-const MIN_LENGTH = 5;
-const CLIENT_MAX_PAYLOAD = 1024 * 1024;
 const MSG_HELLO = 0x01;
 const MSG_PING = 0x03;
 const MSG_PONG = 0x04;
@@ -27,47 +24,6 @@ let nextCorrId = 1;
 let reconnectTimer = null;
 let pingTimer = null;
 const pending = new Map();
-
-function encodeFrame(type, corrId, payload) {
-  const body = Buffer.isBuffer(payload) ? payload : Buffer.from(payload ?? "", "utf8");
-  const out = Buffer.allocUnsafe(HEADER_SIZE + body.length);
-  out.writeUInt32BE(MIN_LENGTH + body.length, 0);
-  out.writeUInt8(type, 4);
-  out.writeUInt32BE(corrId >>> 0, 5);
-  body.copy(out, HEADER_SIZE);
-  return out;
-}
-
-class FrameDecoder {
-  constructor() {
-    this.chunks = [];
-    this.buffered = 0;
-  }
-  push(chunk) {
-    this.chunks.push(chunk);
-    this.buffered += chunk.length;
-    const frames = [];
-    const buf = this.chunks.length === 1 ? this.chunks[0] : Buffer.concat(this.chunks, this.buffered);
-    let off = 0;
-    while (buf.length - off >= 4) {
-      const length = buf.readUInt32BE(off);
-      if (length < MIN_LENGTH || length - MIN_LENGTH > CLIENT_MAX_PAYLOAD) {
-        throw new Error(`bad frame length ${length}`);
-      }
-      if (buf.length - off - 4 < length) break;
-      frames.push({
-        type: buf.readUInt8(off + 4),
-        corrId: buf.readUInt32BE(off + 5),
-        payload: buf.subarray(off + HEADER_SIZE, off + 4 + length),
-      });
-      off += 4 + length;
-    }
-    const rest = buf.length - off;
-    this.chunks = rest > 0 ? [Buffer.from(buf.subarray(off))] : [];
-    this.buffered = rest;
-    return frames;
-  }
-}
 
 function rejectAllPending(errMsg) {
   for (const [, entry] of pending) {
@@ -101,7 +57,7 @@ function connectGateway() {
     reconnectTimer = null;
   }
 
-  const decoder = new FrameDecoder();
+  const decoder = new FrameDecoder(CLIENT_MAX_PAYLOAD);
   const s = net.connect(GATEWAY_PORT, GATEWAY_HOST);
   sock = s;
 

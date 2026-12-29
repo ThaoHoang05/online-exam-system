@@ -78,9 +78,12 @@ static int enqueue(struct Conn *conn, int n, const void *parts[], const size_t l
 int connSendFrame3(struct Conn *conn, uint8_t type, uint32_t corrId,
                    const char *a, size_t aLen, const char *b, size_t bLen, const char *c, size_t cLen){
     unsigned char hdr[FRAME_HEADER_SIZE];
-    frameWriteHeader(hdr, type, corrId, aLen + bLen + cLen);
     const void *parts[4] = { hdr, a, b, c };
     size_t lens[4] = { sizeof(hdr), aLen, bLen, cLen };
+    if(frameWriteHeader(hdr, type, corrId, 3, parts + 1, lens + 1) < 0){
+        connMarkClose(conn, CONN_CLOSE_NOW, "cannot compute SHA-256");
+        return -1;
+    }
     return enqueue(conn, 4, parts, lens);
 }
 

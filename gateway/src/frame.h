@@ -7,18 +7,22 @@
 /*
  * Khung thông điệp dùng chung cho client và server:
  *
- *   0         4      5          9
- *   +---------+------+----------+----------------------+
- *   | length  | type | corrId   | payload (JSON)       |
- *   | 4 byte  | 1    | 4 byte   | length - 5 byte      |
- *   +---------+------+----------+----------------------+
+ *   0         4      5          9           41
+ *   +---------+------+----------+-----------+----------------------+
+ *   | length  | type | corrId   | SHA-256   | payload (JSON)       |
+ *   | 4 byte  | 1    | 4 byte   | 32 byte   | length - 37 byte     |
+ *   +---------+------+----------+-----------+----------------------+
  *
  * length, corrId: big-endian (thứ tự byte mạng).
- * length = 1 (type) + 4 (corrId) + độ dài payload, KHÔNG tính 4 byte của chính nó.
+ * length = 1 (type) + 4 (corrId) + 32 (SHA-256) + độ dài payload, KHÔNG tính 4 byte của chính nó.
+ * SHA-256 tính trên 9 byte đầu (length, type, corrId) nối với payload. Bên nhận tính lại, lệch thì đóng.
+ * Không có khóa bí mật: phát hiện gói bị hỏng, KHÔNG chặn được kẻ sửa gói rồi tự tính lại mã băm.
  */
 #define FRAME_LEN_FIELD   4
-#define FRAME_HEADER_SIZE 9
-#define FRAME_MIN_LENGTH  5
+#define FRAME_HASH_OFFSET 9
+#define FRAME_HASH_SIZE   32
+#define FRAME_HEADER_SIZE (FRAME_HASH_OFFSET + FRAME_HASH_SIZE)       /* 41 */
+#define FRAME_MIN_LENGTH  (FRAME_HEADER_SIZE - FRAME_LEN_FIELD)       /* 37 */
 #define FRAME_MAX_PAYLOAD (1024 * 1024)                       /* 1 MB */
 #define FRAME_MAX_LENGTH  (FRAME_MIN_LENGTH + FRAME_MAX_PAYLOAD)
 
@@ -73,12 +77,14 @@ struct Frame {
 #define FRAME_OK         1
 #define FRAME_NEED_MORE  0
 #define FRAME_BAD       -1
+#define FRAME_BAD_HASH  -2
 
 /*
  * Cắt một frame từ đầu buf. Hàm thuần: không đọc socket, không cấp phát.
  *   FRAME_OK        -> *out hợp lệ, *consumed = số byte của frame
  *   FRAME_NEED_MORE -> chưa đủ byte, giữ nguyên bộ đệm và chờ lần đọc sau
- *   FRAME_BAD       -> độ dài sai (< 5 hoặc > giới hạn): phải đóng kết nối
+ *   FRAME_BAD       -> độ dài sai (< 37 hoặc > giới hạn): phải đóng kết nối
+ *   FRAME_BAD_HASH  -> SHA-256 không khớp: gói bị thay đổi, phải đóng kết nối
  */
 int frameParse(const char *buf, size_t len, struct Frame *out, size_t *consumed);
 
@@ -88,8 +94,10 @@ int frameParseLimit(const char *buf, size_t len, size_t maxPayload, struct Frame
 /* Đọc số 64 bit big-endian (connId trong IPC_SEND). */
 uint64_t frameReadBe64(const unsigned char *p);
 
-/* Ghi 9 byte header vào hdr. */
-void frameWriteHeader(unsigned char *hdr, uint8_t type, uint32_t corrId, size_t payloadLen);
+/* Ghi FRAME_HEADER_SIZE byte header vào hdr, gồm SHA-256 của header và payload.
+   Payload là n mảnh nối nhau. Trả 0, hoặc -1 nếu OpenSSL lỗi (hết bộ nhớ). */
+int frameWriteHeader(unsigned char *hdr, uint8_t type, uint32_t corrId,
+                     int n, const void *const parts[], const size_t lens[]);
 
 /* Tên loại thông điệp để in log. */
 const char *frameTypeName(uint8_t type);

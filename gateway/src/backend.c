@@ -195,7 +195,7 @@ static void readFrames(void){
             size_t used;
             int r = frameParseLimit(ipc->in.data + off, ipc->in.len - off, IPC_MAX_PAYLOAD, &f, &used);
             if(r == FRAME_NEED_MORE) break;
-            if(r == FRAME_BAD){ connMarkClose(ipc, CONN_CLOSE_NOW, "bad frame from backend"); return; }
+            if(r < 0){ connMarkClose(ipc, CONN_CLOSE_NOW, "bad frame from backend"); return; }
             handleFrame(&f);
             off += used;
         }

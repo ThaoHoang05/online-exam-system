@@ -23,7 +23,7 @@ App (Electron + Next.js) ──TCP──► Gateway (C) ◄──Unix socket─�
 
 Gateway và backend chỉ chạy trên **Linux hoặc WSL**. Cần có:
 
-- `gcc`, `make`
+- `gcc`, `make`, `libssl-dev` (`sudo apt install libssl-dev`)
 - Node.js ≥ 20.12 kèm `npm` (trong WSL phải là bản cài cho Linux)
 - PostgreSQL ≥ 13 / Docker **hoặc** một project Supabase
 - Python 3, nếu muốn chạy kiểm thử

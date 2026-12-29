@@ -1,6 +1,7 @@
 """Kiểm thử tích hợp gateway + backend. Chạy: python3 test/test_server.py ./server [port]
 Script tự bật backend Node.js (EXAM_TEST=1) và gateway, chạy từng kịch bản, in OK/FAIL, rồi tắt hết.
 Dùng nhiều địa chỉ nguồn 127.0.x.y (Linux cho phép) để thử giới hạn theo IP."""
+import hashlib
 import json
 import os
 import signal
@@ -32,7 +33,8 @@ def check(cond, name, detail=""):
 
 
 def frame(t, corr, payload=b"{}"):
-    return struct.pack(">IBI", 5 + len(payload), t, corr) + payload
+    head = struct.pack(">IBI", 37 + len(payload), t, corr)
+    return head + hashlib.sha256(head + payload).digest() + payload
 
 
 def js(obj):
@@ -63,7 +65,9 @@ class Reader:
                 while len(out) < n and len(buf) >= 4 and len(buf) - 4 >= struct.unpack(">I", buf[:4])[0]:
                     length = struct.unpack(">I", buf[:4])[0]
                     t, corr = struct.unpack(">BI", buf[4:9])
-                    out.append((t, corr, buf[9:4 + length]))
+                    head, digest, payload = buf[:9], buf[9:41], buf[41:4 + length]
+                    assert hashlib.sha256(head + payload).digest() == digest, "server gui sai SHA-256"
+                    out.append((t, corr, payload))
                     buf = buf[4 + length:]
                 if len(out) >= n:
                     break
@@ -175,8 +179,15 @@ def main():
         s.close()
         s = conn()
         s.sendall(struct.pack(">I", 3))
-        check(closed_by_server(s), "do dai 3 (< 5) -> bi dong")
+        check(closed_by_server(s), "do dai 3 (< 37) -> bi dong")
         s.close()
+
+        good = frame(ECHO, 55, b'{"diem":5}')
+        for what, bad in (("payload", good.replace(b"5}", b"9}")), ("corrId", good[:8] + b"\x38" + good[9:])):
+            s = conn()
+            s.sendall(bad)
+            check(read_frames(s, 1, timeout=2) == [] and closed_by_server(s), f"sua {what} giua duong -> sai SHA-256, bi dong")
+            s.close()
 
         a = conn()
         a.sendall(frame(ECHO, 1, b'{"cu":1}')[:7])

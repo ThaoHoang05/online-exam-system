@@ -7,6 +7,7 @@ Khi Ngân hoàn thành dải lệnh phòng thi (0x40) & bài làm (0x60), điề
 MSG_ROOM_JOIN / MSG_EXAM_SAVE / MSG_EXAM_SUBMIT và chạy với --room-code <MA_PHONG>.
 """
 import argparse
+import hashlib
 import json
 import socket
 import statistics
@@ -27,7 +28,8 @@ MSG_ERROR = 0x7F
 
 def encode_frame(msg_type: int, corr_id: int, payload: dict) -> bytes:
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-    return struct.pack(">IBI", 5 + len(body), msg_type, corr_id) + body
+    head = struct.pack(">IBI", 37 + len(body), msg_type, corr_id)
+    return head + hashlib.sha256(head + body).digest() + body
 
 
 class FrameSocket:
@@ -49,7 +51,7 @@ class FrameSocket:
                 length = struct.unpack(">I", self.buf[:4])[0]
                 if len(self.buf) - 4 >= length:
                     msg_type, corr_id = struct.unpack(">BI", self.buf[4:9])
-                    raw = bytes(self.buf[9:4 + length])
+                    raw = bytes(self.buf[41:4 + length])
                     del self.buf[:4 + length]
                     data = json.loads(raw.decode("utf-8")) if raw else {}
                     return msg_type, corr_id, data
