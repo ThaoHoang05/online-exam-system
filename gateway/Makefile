@@ -4,7 +4,7 @@ SAN     = -fsanitize=address,undefined
 LDLIBS  = -lcrypto
 
 GATEWAY = src/server.c src/clients.c src/backend.c src/pending.c \
-          src/conn.c src/stream.c src/frame.c src/tcpopt.c src/clock.c src/poller.c
+          src/conn.c src/stream.c src/frame.c src/tcpopt.c src/clock.c src/poller.c src/log.c
 HEADERS = $(wildcard src/*.h)
 
 all: server client test_frame

@@ -1,14 +1,13 @@
 import { Suspense } from "react";
-import { ExamWorkspace } from "@/features/student/ExamWorkspace";
 import { PageLoading } from "@/components/ui/PageLoading";
+import { PracticeWorkspace } from "@/features/student/PracticeWorkspace";
 
 export const metadata = { title: "Làm bài luyện tập" };
 
-export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default function Page({ params }: { params: Promise<{ id: string }> }) {
   return (
     <Suspense fallback={<PageLoading />}>
-      <ExamWorkspace mode="practice" targetId={id} />
+      {params.then(({ id }) => <PracticeWorkspace attemptId={id} />)}
     </Suspense>
   );
 }

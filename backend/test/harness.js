@@ -23,6 +23,8 @@ const skip = !process.env.DATABASE_URL ? 'chua dat DATABASE_URL'
   : !fs.existsSync(GATEWAY) ? 'chua build gateway/server' : false;
 
 const PW = 'matkhau123';
+// Lệnh không bao giờ tồn tại: registry.js không cho đăng ký mã nhỏ hơn 0x10. Qua được cổng đăng nhập thì nhận UNKNOWN_TYPE
+const NO_SUCH_CMD = 0x0a;
 const sha256 = (hex) => crypto.createHash('sha256').update(Buffer.from(hex, 'hex')).digest();
 
 class Client {
@@ -57,8 +59,14 @@ class Client {
   close() { this.sock.destroy(); }
 }
 
+// Chọn cổng dưới dải cổng tạm của kernel (32768+): xin cổng 0 rồi đóng thì kết nối ra ngoài của file test khác có thể
+// chiếm mất trước khi gateway kịp bind. Mỗi file test là một tiến trình nên pid tách chúng ra.
+let nextPort = 20000 + (process.pid * 10) % 12000;
 const freePort = () => new Promise((resolve) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+  const s = net.createServer();
+  const tryNext = () => s.listen(nextPort++, '127.0.0.1');
+  s.on('error', tryNext).on('listening', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+  tryNext();
 });
 
 const expectError = (r, code) => { assert.equal(r.type, MSG.ERROR, JSON.stringify(r)); assert.equal(r.body.code, code); };
@@ -148,4 +156,4 @@ async function setup(t, env = {}) {
   };
 }
 
-module.exports = { setup, skip, expectError, sha256, sleep, PW };
+module.exports = { setup, skip, expectError, sha256, sleep, PW, NO_SUCH_CMD };

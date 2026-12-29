@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/Mascots";
-import { ACCENT_STYLES, PRACTICE_SUBJECTS, type PracticeSubject } from "./data";
+import { PageLoading } from "@/components/ui/PageLoading";
+import { countAvailable, practiceStats, usePracticeOverview } from "@/lib/practiceApi";
+import { ACCENT_STYLES } from "./data";
 import styles from "./cards.module.css";
 
 function SubjectMascot({ accent }: { accent: string }) {
@@ -12,36 +14,36 @@ function SubjectMascot({ accent }: { accent: string }) {
   return <ChiiBear size={66} mood="happy" />;
 }
 
-function getPracticeStats(subject: PracticeSubject) {
-  if (subject.recentAttempts.length === 0) {
-    return {
-      avgScore: "--",
-      lastPracticed: "--",
-    };
-  }
-  const sum = subject.recentAttempts.reduce((acc, a) => acc + a.score, 0);
-  const avg = sum / subject.recentAttempts.length;
-  const latest = [...subject.recentAttempts].sort((a, b) => b.createdAtTs - a.createdAtTs)[0];
-  const lastDate = latest.createdAt.split("·")[0]?.trim() || latest.createdAt;
-  return {
-    avgScore: `${avg.toFixed(1)} / 10`,
-    lastPracticed: lastDate,
-  };
-}
+const ACCENTS = ["pink", "blue", "yellow", "lavender", "mint"] as const;
 
 export function PracticeGrid() {
+  const { data, error } = usePracticeOverview();
   const [query, setQuery] = useState("");
 
   const visibleSubjects = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return PRACTICE_SUBJECTS;
-    return PRACTICE_SUBJECTS.filter((s) => s.name.toLowerCase().includes(q));
-  }, [query]);
+    return (data?.subjects ?? []).filter((s) => s.name.toLowerCase().includes(q));
+  }, [data, query]);
+
+  if (error) {
+    return (
+      <div className={styles.emptyState} role="alert">
+        <ChiiBear size={68} mood="worried" />
+        <p style={{ margin: 0 }}>{error}</p>
+      </div>
+    );
+  }
+  if (!data) return <PageLoading />;
 
   return (
     <div className={styles.page}>
       <div className={styles.pageTitleRow}>
         <h1 className={styles.pageTitle}>Luyện tập</h1>
+        {data.current && (
+          <Link href={`/student/practice/${data.current.attemptId}`} className="cute-btn cute-btn-primary">
+            Làm tiếp lượt đang dở: {data.current.title}
+          </Link>
+        )}
       </div>
 
       <div className={styles.contentLayout}>
@@ -53,9 +55,10 @@ export function PracticeGrid() {
             </div>
           ) : (
             <div className={styles.list}>
-              {visibleSubjects.map((subject) => {
-                const accent = ACCENT_STYLES[subject.accent];
-                const stats = getPracticeStats(subject);
+              {visibleSubjects.map((subject, idx) => {
+                const accentKey = ACCENTS[idx % ACCENTS.length];
+                const accent = ACCENT_STYLES[accentKey];
+                const stats = practiceStats(data.history, subject.id);
 
                 return (
                   <Link
@@ -64,7 +67,7 @@ export function PracticeGrid() {
                     className={`${styles.rowCard} animate-pop`}
                   >
                     <div className={styles.rowThumb} style={{ background: accent.bg }}>
-                      <SubjectMascot accent={subject.accent} />
+                      <SubjectMascot accent={accentKey} />
                     </div>
 
                     <div className={styles.rowBody}>
@@ -73,7 +76,7 @@ export function PracticeGrid() {
                       </div>
 
                       <p className={styles.rowSubjectLine} style={{ color: accent.text }}>
-                        {subject.totalQuestions} câu
+                        {countAvailable(subject.chapters.flatMap((c) => c.topics))} câu
                       </p>
 
                       <p className={styles.rowInfoLine}>

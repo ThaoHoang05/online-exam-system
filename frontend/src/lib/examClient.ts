@@ -24,6 +24,8 @@ export type ExamFrameResponse<T = unknown> = {
   ok: boolean;
   data?: T;
   error?: string;
+  /** Phần kèm theo mã lỗi, ví dụ { needed, available } */
+  details?: Record<string, unknown>;
 };
 
 export type ExamBridgeAPI = {
@@ -80,6 +82,11 @@ export const MSG = {
   ATTEMPT_SAVE_ANSWER: 0x64,
   ATTEMPT_SUBMIT: 0x66,
   ATTEMPT_RESULT: 0x68,
+  PRACTICE_OVERVIEW: 0x70,
+  PRACTICE_START: 0x72,
+  PRACTICE_GET: 0x74,
+  PRACTICE_SAVE_ANSWER: 0x76,
+  PRACTICE_SUBMIT: 0x78,
 } as const;
 
 export function isElectronRuntime(): boolean {
@@ -163,6 +170,16 @@ export function formatExamError(code?: string, data?: Record<string, unknown>): 
       return "Giá trị nằm ngoài giới hạn cho phép.";
     case "LAST_ADMIN":
       return "Không thể khóa hoặc hạ quyền quản trị viên cuối cùng.";
+    case "INSUFFICIENT_QUESTIONS":
+      return typeof data?.available === "number"
+        ? `Không đủ câu hỏi: cần ${data.needed}, hiện có ${data.available}.`
+        : "Ngân hàng không đủ câu hỏi cho lựa chọn này.";
+    case "PRACTICE_DISABLED":
+      return "Chế độ luyện tập đang tạm tắt.";
+    case "PRACTICE_IN_PROGRESS":
+      return "Bạn còn một lượt luyện tập đang dở, hãy làm tiếp hoặc nộp lượt đó trước.";
+    case "PRACTICE_SUBMITTED":
+      return "Lượt luyện tập này đã nộp, không thể thay đổi.";
     case "BAD_REQUEST":
       return "Dữ liệu gửi lên chưa hợp lệ.";
     default:

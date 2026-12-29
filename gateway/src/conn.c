@@ -3,20 +3,14 @@
 #include <string.h>
 #include <errno.h>
 #include <unistd.h>
-#include <fcntl.h>
 #include <sys/socket.h>
 #include "conn.h"
+#include "log.h"
 
 struct Conn *connNew(int fd, uint64_t id){
-    int flags = fcntl(fd, F_GETFL, 0);
-    if(flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0){
-        perror("fcntl");
-        return NULL;
-    }
-
     struct Conn *conn = calloc(1, sizeof(struct Conn));
     if(conn == NULL){
-        perror("calloc");
+        logErrno("calloc");
         return NULL;
     }
 
@@ -58,7 +52,7 @@ static int enqueue(struct Conn *conn, int n, const void *parts[], const size_t l
 
     char *bigger = realloc(conn->out, conn->outLen + total);
     if(bigger == NULL){
-        perror("realloc");
+        logErrno("realloc");
         connMarkClose(conn, CONN_CLOSE_NOW, "out of memory");
         return -1;
     }
@@ -105,7 +99,7 @@ int connFlush(struct Conn *conn){
         }
         if(n < 0 && errno == EINTR) continue;
         if(n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
-        perror("send");
+        logErrno("send");
         return -1;
     }
     /* Hàng đợi rỗng: trả bộ nhớ, tránh giữ 1 MB cho mỗi kết nối sau một phản hồi lớn */
