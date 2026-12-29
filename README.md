@@ -30,36 +30,44 @@ Gateway và backend chỉ chạy trên **Linux hoặc WSL**. Cần có:
 
 Mọi lệnh bắt đầu từ thư mục gốc của repo.
 
+Có hai chế độ, khác nhau ở file cấu hình đưa vào lệnh:
+
+| Chế độ | CSDL | File cấu hình |
+|---|---|---|
+| **Code** hằng ngày | Supabase, cần Internet | `.env` |
+| **Demo** và chạy kiểm thử | PostgreSQL trên máy hoặc Docker | `.env.demo` |
+
 **1. Cài đặt** (một lần)
 
 ```bash
-cp backend/.env.example .env          # mở .env, đổi các mật khẩu, chỉ dùng chữ và số
+cp backend/.env.example .env                # chế độ code: điền chuỗi kết nối Supabase
+cp backend/.env.demo.example .env.demo      # chế độ demo: đổi mật khẩu
 (cd backend && npm ci)
 (cd gateway && make)
 ```
 
-`POSTGRES_PASSWORD` phải giống mật khẩu trong `DATABASE_URL`.
-
-**2. Tạo cơ sở dữ liệu** (một lần)
+**2. Tạo cơ sở dữ liệu cho chế độ demo** (một lần)
 
 ```bash
-docker compose up -d --wait
-node --env-file=.env backend/scripts/migrate.js     # tạo bảng
-node --env-file=.env backend/scripts/seed.js        # tạo admin và 5 thí sinh mẫu
+docker compose --env-file .env.demo up -d --wait
+node --env-file=.env.demo backend/scripts/migrate.js     # tạo bảng
+node --env-file=.env.demo backend/scripts/seed.js        # tạo admin và 5 thí sinh mẫu
 ```
 
-Không dùng Docker thì thay dòng đầu bằng cách cài PostgreSQL trên máy, xem [database/README.md](database/README.md). Máy đang có CSDL bản cũ (21 bảng) cũng xem ở đó trước khi chạy `migrate.js`.
+Không dùng Docker thì thay dòng đầu bằng cách cài PostgreSQL trên máy, xem [database/README.md](database/README.md). CSDL đang có bảng bản cũ (21 bảng) cũng xem ở đó trước khi chạy `migrate.js`.
+
+Supabase dùng chung cho cả nhóm nên chỉ **một người** chạy hai lệnh `node` trên với `--env-file=.env`, khi dự án Supabase còn trống hoặc có migration mới.
 
 **3. Chạy**, mỗi lệnh một terminal
 
 ```bash
-node --env-file=.env backend/backend.js     # terminal 1
+node --env-file=.env backend/backend.js     # terminal 1. Demo: đổi .env thành .env.demo
 ./gateway/server 5500                       # terminal 2
 ```
 
 Thử kết nối: chạy `./gateway/client 127.0.0.1 5500` rồi gõ `/ping`.
 
-Tài khoản có sẵn: admin theo `ADMIN_LOGIN` / `ADMIN_PASSWORD` trong `.env`; thí sinh `sv01`–`sv05` với mật khẩu `DEMO_PASSWORD`, phải đổi ở lần đăng nhập đầu.
+Tài khoản có sẵn: admin theo `ADMIN_LOGIN` / `ADMIN_PASSWORD` trong file cấu hình; thí sinh `sv01`–`sv05` với mật khẩu `DEMO_PASSWORD`, phải đổi ở lần đăng nhập đầu.
 
 ## Xem giao diện
 
@@ -77,7 +85,7 @@ Mở http://localhost:3000.
 
 ```bash
 (cd gateway && make && make test)
-(cd backend && node --env-file=../.env --test test/*.test.js)
+(cd backend && node --env-file=../.env.demo --test test/*.test.js)
 ```
 
-Kiểm thử backend cần gateway đã build và PostgreSQL đang chạy. Nó tự tạo rồi xóa CSDL tạm, không đụng dữ liệu của bạn.
+Kiểm thử backend cần gateway đã build và PostgreSQL của chế độ demo đang chạy (không chạy với Supabase). Nó tự tạo rồi xóa CSDL tạm, không đụng dữ liệu của bạn.

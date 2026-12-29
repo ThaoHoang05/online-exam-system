@@ -370,7 +370,7 @@ Bộ đệm đọc và hàng đợi ghi được **trả RAM khi rỗng**, nên 
 
 1. **`./test_frame`**: unit test `frame.c` với gói tách từng byte, hai frame dính nhau, `length` giả (quá lớn, quá nhỏ), payload rỗng, big-endian, biên 1 MB.
 2. **`node --test ../backend/test/*.test.js`**: unit test của backend. Nếu có biến `DATABASE_URL` thì chạy thêm kiểm thử đăng nhập qua gateway thật, trên một CSDL tạm tự tạo và tự xóa; không có thì bỏ qua phần này:
-   `node --env-file=../.env --test ../backend/test/*.test.js`
+   `node --env-file=../.env.demo --test ../backend/test/*.test.js`
 3. **`python3 test/test_server.py ./server 5700`**: tự bật backend (`EXAM_TEST=1`) và gateway, chạy 40 kịch bản:
    - giao thức: HELLO/PING, gói dính, gói tách, loại lạ, payload 512 KB, BYE, `length` giả;
    - tải và giới hạn: 300 client, client 301 bị từ chối, giới hạn theo IP, client đọc chậm (20.000 frame), client không đọc;
