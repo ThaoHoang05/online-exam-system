@@ -2,12 +2,11 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChiiBear } from "@/components/mascot/Mascots";
-import { ACCENT_STYLES, type DifficultyLevel } from "@/features/student/data";
+import { ACCENT_STYLES } from "@/features/student/data";
 import cardStyles from "@/features/student/cards.module.css";
-import { createQuestionsBatch, listCatalog, type CatalogSubject } from "@/lib/questionBankApi";
-import styles from "./teacher.module.css";
+import { listCatalog, type CatalogSubject } from "@/lib/questionBankApi";
 import { type QuestionBankKind } from "./teacherData";
 
 export function TeacherSubjectDetailView({ subjectId }: { subjectId: string }) {
@@ -19,9 +18,6 @@ export function TeacherSubjectDetailView({ subjectId }: { subjectId: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [openChapterId, setOpenChapterId] = useState<string | null>(null);
-  const [importing, setImporting] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const importInputRef = useRef<HTMLInputElement>(null);
 
   async function refresh(selectedBank: QuestionBankKind) {
     setLoading(true);
@@ -43,70 +39,6 @@ export function TeacherSubjectDetailView({ subjectId }: { subjectId: string }) {
   useEffect(() => {
     void refresh(bank);
   }, [subjectId, bank]);
-
-  function notify(msg: string) {
-    setToast(msg);
-    window.setTimeout(() => setToast(null), 3500);
-  }
-
-  async function handleImportQuestionsFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file || !subject) return;
-
-    const firstTopic = subject.chapters[0]?.topics[0];
-    if (!firstTopic) {
-      notify("Môn học chưa có chủ đề nào. Vui lòng liên hệ Quản trị viên để thêm chủ đề.");
-      return;
-    }
-
-    setImporting(true);
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as Array<{
-        text?: string;
-        level?: DifficultyLevel;
-        options?: string[];
-        correctIndex?: number;
-        correctIndices?: number[];
-        explanation?: string;
-      }>;
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        notify("File JSON cần chứa mảng các câu hỏi.");
-        return;
-      }
-
-      const items = parsed
-        .filter((item) => Boolean(item.text?.trim()))
-        .map((item) => {
-          const rawOpts = (item.options && item.options.length >= 2 ? item.options : ["Đúng", "Sai"]).slice(0, 6);
-          const options = rawOpts.map((o, oi) => ({ id: `o${oi + 1}`, text: String(o).trim() }));
-          const indices =
-            Array.isArray(item.correctIndices) && item.correctIndices.length > 0
-              ? item.correctIndices
-              : [item.correctIndex ?? 0];
-          const optionIds = [...new Set(indices.map((idx) => options[Math.min(options.length - 1, Math.max(0, idx))].id))];
-
-          return {
-            topicId: firstTopic.id,
-            bank,
-            difficulty: (item.level && ["EASY", "MEDIUM", "HARD"].includes(item.level) ? item.level : "MEDIUM") as DifficultyLevel,
-            contentBlocks: [{ type: "text" as const, value: String(item.text).trim() }],
-            options,
-            answerKey: { optionIds },
-            explanation: item.explanation?.trim() || undefined,
-          };
-        });
-
-      const count = await createQuestionsBatch(items);
-      notify(`Đã nhập ${count} câu hỏi vào kho ${bank === "EXAM" ? "Đề thi" : "Luyện tập"}!`);
-      await refresh(bank);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "File không đúng định dạng JSON mẫu.");
-    } finally {
-      setImporting(false);
-    }
-  }
 
   const vis = useMemo(() => subject?.counts.visible ?? { EASY: 0, MEDIUM: 0, HARD: 0, total: 0 }, [subject]);
 
@@ -151,24 +83,6 @@ export function TeacherSubjectDetailView({ subjectId }: { subjectId: string }) {
         <Link href="/teacher/subjects" className="cute-btn cute-btn-soft">
           ← Tất cả môn học
         </Link>
-
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          <input
-            ref={importInputRef}
-            type="file"
-            accept=".json"
-            onChange={handleImportQuestionsFile}
-            style={{ display: "none" }}
-          />
-          <button
-            type="button"
-            className="cute-btn cute-btn-soft"
-            disabled={importing}
-            onClick={() => importInputRef.current?.click()}
-          >
-            {importing ? "Đang nhập..." : "Nhập câu hỏi từ file (.json)"}
-          </button>
-        </div>
       </div>
 
       <div className={cardStyles.detailTabs} role="tablist" aria-label="Chọn kho câu hỏi">
@@ -192,8 +106,6 @@ export function TeacherSubjectDetailView({ subjectId }: { subjectId: string }) {
           Luyện tập (công khai SV)
         </button>
       </div>
-
-      {toast && <div className={styles.alertSuccess}>{toast}</div>}
 
       <article className={`${cardStyles.detailCard} animate-pop`}>
         <div className={cardStyles.detailHeader}>
@@ -255,7 +167,7 @@ export function TeacherSubjectDetailView({ subjectId }: { subjectId: string }) {
                           className={cardStyles.topicLink}
                         >
                           <span>{topic.name}</span>
-                          <span className={cardStyles.topicCount}>{topic.counts.visible.total} câu · Quản lý →</span>
+                          <span className={cardStyles.topicCount}>{topic.counts.visible.total} câu</span>
                         </Link>
                       ))}
                     </div>

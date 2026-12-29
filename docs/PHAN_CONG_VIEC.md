@@ -33,7 +33,7 @@ Mỗi việc được giao cho người đã viết phần code đó, đối chi
   - Ở đâu: `changeRoomStatus` trong [rooms.js](../backend/rooms.js).
   - Hiện tại: giảng viên bấm Tạm dừng, phòng có dừng nhưng màn hình bị sập vì không có `participants`.
   - Xong khi: trả về cùng dạng với `ROOM_DETAIL`; bốn nút Tạm dừng, Tiếp tục, Kết thúc, Đóng đều không làm sập màn hình.
-- [ ] **N3. Bảng kết quả luôn trống** (CV-29)
+- [x] **N3. Bảng kết quả luôn trống** (CV-29)
   - Ở đâu: `getRoomDetail` trong [rooms.js](../backend/rooms.js).
   - Hiện tại: thiếu trường `submission`, nên giảng viên thấy "Chưa nộp" dù CSDL đã có điểm.
   - Xong khi: thí sinh đã nộp có đủ `submission` theo mục 6.

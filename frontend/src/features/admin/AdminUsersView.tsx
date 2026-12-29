@@ -84,6 +84,14 @@ export function AdminUsersView() {
     errorCount: number;
   } | null>(null);
 
+  // Pop-up xác nhận Khóa / Mở khóa / Duyệt / Đặt lại MK
+  const [confirmUserAction, setConfirmUserAction] = useState<{
+    type: "lock" | "unlock" | "approve" | "resetPw";
+    user: AccountItem;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [resetResult, setResetResult] = useState<{ loginName: string; displayName: string; tempPassword: string } | null>(null);
+
   function csvEscape(v: string | null | undefined): string {
     return `"${String(v ?? "").replaceAll('"', '""')}"`;
   }
@@ -217,14 +225,28 @@ export function AdminUsersView() {
     await loadAccounts();
   }
 
-  async function handleResetPassword(user: AccountItem) {
+  async function executeUserConfirm() {
+    if (!confirmUserAction || confirmBusy) return;
+    const { type, user } = confirmUserAction;
+    setConfirmBusy(true);
     setErrMsg(null);
-    const res = await sendExamRequest<{ tempPassword: string }>(MSG.ACCOUNT_RESET_PW, { userId: user.id });
-    if (!res.ok || !res.data) {
-      setErrMsg(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
-      return;
+    try {
+      if (type === "resetPw") {
+        const res = await sendExamRequest<{ tempPassword: string }>(MSG.ACCOUNT_RESET_PW, { userId: user.id });
+        if (!res.ok || !res.data) {
+          setErrMsg(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
+          return;
+        }
+        setConfirmUserAction(null);
+        setResetResult({ loginName: user.loginName, displayName: user.displayName, tempPassword: res.data.tempPassword });
+      } else {
+        const op = type === "lock" ? "lock" : "unlock";
+        await handleAccountOp(user, op);
+        setConfirmUserAction(null);
+      }
+    } finally {
+      setConfirmBusy(false);
     }
-    notify(`Mật khẩu tạm mới cho "${user.loginName}" (chỉ hiện 1 lần): ${res.data.tempPassword}`);
   }
 
   async function handleImportCsv(dryRun: boolean) {
@@ -409,15 +431,15 @@ export function AdminUsersView() {
                 <thead>
                   <tr>
                     <th>Tài khoản</th>
-                    <th>Vai trò</th>
-                    <th>Trạng thái</th>
-                    <th style={{ textAlign: "right" }}>Thao tác</th>
+                    <th style={{ whiteSpace: "nowrap" }}>Vai trò</th>
+                    <th style={{ whiteSpace: "nowrap" }}>Trạng thái</th>
+                    <th style={{ textAlign: "right", whiteSpace: "nowrap" }}>Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
                   {items.map((u) => (
                     <tr key={u.id}>
-                      <td>
+                      <td style={{ minWidth: 220, overflowWrap: "anywhere" }}>
                         <div style={{ fontWeight: 800 }}>{u.displayName}</div>
                         <div style={{ fontSize: "0.84rem", color: "var(--ink-muted)" }}>
                           {u.loginName}
@@ -425,10 +447,10 @@ export function AdminUsersView() {
                           {u.email ? ` · ${u.email}` : ""}
                         </div>
                       </td>
-                      <td>
+                      <td style={{ whiteSpace: "nowrap" }}>
                         <select
                           className={tStyles.select}
-                          style={{ padding: "5px 10px", fontSize: "0.86rem", minWidth: 120 }}
+                          style={{ padding: "5px 10px", fontSize: "0.86rem", minWidth: 116 }}
                           value={u.role}
                           onChange={(e) => void handleAccountOp(u, "setRole", e.target.value as UserRole)}
                           aria-label={`Vai trò của ${u.loginName}`}
@@ -438,33 +460,40 @@ export function AdminUsersView() {
                           <option value="ADMIN">Admin</option>
                         </select>
                       </td>
-                      <td>
+                      <td style={{ whiteSpace: "nowrap" }}>
                         <span
                           className="cute-badge"
                           style={
                             u.status === "ACTIVE"
-                              ? { background: "var(--mint-soft)", color: "#1d7a52", borderColor: "#9ee2c2" }
+                              ? { background: "var(--mint-soft)", color: "#1d7a52", borderColor: "#9ee2c2", whiteSpace: "nowrap" }
                               : u.status === "PENDING"
-                                ? { background: "#fff8de", color: "#8f6706", borderColor: "#f3d473" }
-                                : { background: "var(--danger-soft)", color: "#b93b4b", borderColor: "#f4b6be" }
+                                ? { background: "#fff8de", color: "#8f6706", borderColor: "#f3d473", whiteSpace: "nowrap" }
+                                : { background: "var(--danger-soft)", color: "#b93b4b", borderColor: "#f4b6be", whiteSpace: "nowrap" }
                           }
                         >
                           {STATUS_LABEL[u.status]}
                         </span>
                       </td>
-                      <td style={{ textAlign: "right" }}>
-                        <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                        <div style={{ display: "inline-flex", gap: 6, flexWrap: "nowrap", alignItems: "center", justifyContent: "flex-end" }}>
                           <button
                             type="button"
                             className={`${tStyles.smallBtn} ${tStyles.smallBtnBlue}`}
-                            onClick={() => void handleResetPassword(u)}
+                            style={{ whiteSpace: "nowrap" }}
+                            onClick={() => setConfirmUserAction({ type: "resetPw", user: u })}
                           >
                             Đặt lại MK
                           </button>
                           <button
                             type="button"
                             className={`${tStyles.smallBtn} ${u.status === "LOCKED" ? tStyles.smallBtnBlue : tStyles.smallBtnDanger}`}
-                            onClick={() => void handleAccountOp(u, u.status === "LOCKED" || u.status === "PENDING" ? "unlock" : "lock")}
+                            style={{ whiteSpace: "nowrap" }}
+                            onClick={() =>
+                              setConfirmUserAction({
+                                type: u.status === "LOCKED" ? "unlock" : u.status === "PENDING" ? "approve" : "lock",
+                                user: u,
+                              })
+                            }
                           >
                             {u.status === "LOCKED" ? "Mở khóa" : u.status === "PENDING" ? "Duyệt" : "Khóa"}
                           </button>
@@ -515,6 +544,135 @@ export function AdminUsersView() {
           </div>
         </aside>
       </div>
+
+      {/* Pop-up xác nhận Khóa / Mở khóa / Duyệt / Đặt lại MK */}
+      {confirmUserAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(38, 25, 22, 0.5)",
+            display: "grid",
+            placeItems: "center",
+            zIndex: 95,
+            padding: 16,
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !confirmBusy) setConfirmUserAction(null);
+          }}
+        >
+          <div className={`${tStyles.formCard} animate-pop`} style={{ maxWidth: 440, width: "100%", textAlign: "center", gap: 14 }}>
+            <div style={{ display: "flex", justifyContent: "center" }}>
+              <ChiiBear size={64} mood={confirmUserAction.type === "lock" || confirmUserAction.type === "resetPw" ? "worried" : "cheer"} />
+            </div>
+            <h2 style={{ margin: 0, fontSize: "1.2rem", fontWeight: 900, color: confirmUserAction.type === "lock" ? "#9b3342" : "var(--ink)" }}>
+              {confirmUserAction.type === "lock"
+                ? `Bạn có chắc muốn khóa "${confirmUserAction.user.loginName}"?`
+                : confirmUserAction.type === "unlock"
+                  ? `Bạn có chắc muốn mở khóa "${confirmUserAction.user.loginName}"?`
+                  : confirmUserAction.type === "approve"
+                    ? `Duyệt tài khoản "${confirmUserAction.user.loginName}"?`
+                    : `Đặt lại mật khẩu cho "${confirmUserAction.user.loginName}"?`}
+            </h2>
+            <p style={{ margin: 0, fontSize: "0.94rem", fontWeight: 600, color: "var(--ink-muted)", lineHeight: 1.5 }}>
+              {confirmUserAction.type === "lock"
+                ? `Tài khoản ${confirmUserAction.user.displayName} sẽ bị đăng xuất ngay và không thể đăng nhập lại cho tới khi được mở khóa.`
+                : confirmUserAction.type === "unlock"
+                  ? `Tài khoản ${confirmUserAction.user.displayName} sẽ được phép đăng nhập trở lại.`
+                  : confirmUserAction.type === "approve"
+                    ? `Tài khoản ${confirmUserAction.user.displayName} sẽ được kích hoạt hoạt động.`
+                    : `Backend sẽ sinh mật khẩu tạm ngẫu nhiên (chỉ hiện 1 lần), đăng xuất phiên hiện tại và bắt buộc đổi mật khẩu ở lần đăng nhập kế tiếp.`}
+            </p>
+            <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 4 }}>
+              <button
+                type="button"
+                className="cute-btn cute-btn-soft"
+                disabled={confirmBusy}
+                onClick={() => setConfirmUserAction(null)}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className={confirmUserAction.type === "lock" ? "cute-btn cute-btn-danger" : "cute-btn cute-btn-primary"}
+                disabled={confirmBusy}
+                onClick={() => void executeUserConfirm()}
+              >
+                {confirmBusy
+                  ? "Đang xử lý..."
+                  : confirmUserAction.type === "lock"
+                    ? "Xác nhận khóa"
+                    : confirmUserAction.type === "unlock"
+                      ? "Mở khóa"
+                      : confirmUserAction.type === "approve"
+                        ? "Xác nhận duyệt"
+                        : "Đặt lại mật khẩu"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pop-up hiển thị mật khẩu tạm mới (1 lần duy nhất) */}
+      {resetResult && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(38, 25, 22, 0.5)",
+            display: "grid",
+            placeItems: "center",
+            zIndex: 96,
+            padding: 16,
+          }}
+        >
+          <div className={`${tStyles.formCard} animate-pop`} style={{ maxWidth: 440, width: "100%", textAlign: "center", gap: 14 }}>
+            <h2 style={{ margin: 0, fontSize: "1.2rem", fontWeight: 900 }}>
+              Mật khẩu tạm mới
+            </h2>
+            <p style={{ margin: 0, fontSize: "0.92rem", fontWeight: 600, color: "var(--ink-muted)" }}>
+              Tài khoản: <strong>{resetResult.displayName}</strong> ({resetResult.loginName}). Chỉ hiển thị <strong>duy nhất 1 lần</strong>!
+            </p>
+            <div
+              style={{
+                padding: "12px 16px",
+                borderRadius: 12,
+                background: "var(--bg-cream)",
+                border: "2px dashed var(--border-strong)",
+                fontFamily: "ui-monospace, Consolas, monospace",
+                fontSize: "1.25rem",
+                fontWeight: 900,
+                letterSpacing: "0.06em",
+              }}
+            >
+              {resetResult.tempPassword}
+            </div>
+            <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
+              <button
+                type="button"
+                className="cute-btn cute-btn-blue"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(resetResult.tempPassword);
+                  notify(`Đã sao chép mật khẩu tạm của "${resetResult.loginName}".`);
+                }}
+              >
+                Sao chép
+              </button>
+              <button
+                type="button"
+                className="cute-btn cute-btn-primary"
+                onClick={() => setResetResult(null)}
+              >
+                Đã lưu, đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
