@@ -1,6 +1,12 @@
+
+"use strict";
+
 const { app, BrowserWindow, ipcMain } = require("electron");
 const net = require("node:net");
 const path = require("node:path");
+
+const { GatewayClient } = require("./gatewayClient.cjs");
+const { MSG } = require(path.join(__dirname, "../../backend/frame.js"));
 
 const WEB_URL = process.env.EXAM_WEB_URL || "http://localhost:3000";
 const GATEWAY_HOST = process.env.EXAM_GATEWAY_HOST || "127.0.0.1";
@@ -167,6 +173,47 @@ function connectGateway() {
   });
 }
 
+const gatewayClient = new GatewayClient({
+  host: GATEWAY_HOST,
+  port: GATEWAY_PORT,
+});
+
+function sendToRenderer(channel, data) {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+      window.webContents.send(channel, data);
+    }
+  }
+}
+
+gatewayClient.on("state", (status) => {
+  sendToRenderer("exam:connectionState", status);
+});
+
+gatewayClient.on("push", (message) => {
+  sendToRenderer("exam:push", message);
+});
+
+gatewayClient.on("authenticated", (authInfo) => {
+  sendToRenderer("exam:authenticated", authInfo);
+});
+
+gatewayClient.on("authExpired", (event) => {
+  sendToRenderer("exam:authExpired", event);
+});
+
+gatewayClient.on("connectionError", (error) => {
+  console.error("[Gateway] Connection error:", error.message);
+});
+
+gatewayClient.on("protocolError", (error) => {
+  console.error("[Gateway] Protocol error:", error);
+});
+
+gatewayClient.on("pingError", (error) => {
+  console.error("[Gateway] Ping error:", error.code);
+});
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1360,
@@ -191,12 +238,67 @@ function createWindow() {
   });
 }
 
+function isAllowedRequestType(type) {
+  if (!Number.isInteger(type) || type % 2 !== 0) {
+    return false;
+  }
+
+  return (
+    (type >= 0x10 && type <= 0x4e) ||
+    (type >= 0x60 && type <= 0x7e)
+  );
+}
+
 ipcMain.handle("exam:getGatewayConfig", () => ({
   host: GATEWAY_HOST,
   port: GATEWAY_PORT,
 }));
 
+ipcMain.handle("exam:getConnectionState", () => {
+  return gatewayClient.getStatus();
+});
+
+ipcMain.handle("exam:getServerTime", () => {
+  return gatewayClient.getServerNow();
+});
+
+ipcMain.handle("exam:connect", () => {
+  gatewayClient.start();
+  return gatewayClient.getStatus();
+});
+
 ipcMain.handle("exam:sendRequest", async (_event, message) => {
+  if (
+    !message ||
+    !isAllowedRequestType(message.type) ||
+    typeof message.payload !== "object" ||
+    message.payload === null ||
+    Array.isArray(message.payload)
+  ) {
+    return {
+      ok: false,
+      error: "INVALID_REQUEST",
+    };
+  }
+
+  try {
+    const data = await gatewayClient.sendRequest(
+      message.type,
+      message.payload
+    );
+
+    return {
+      ok: true,
+      data,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error.code || "GATEWAY_ERROR",
+      message: error.message,
+      details: error.extra || {},
+    };
+  }
   const { type, payload } = message ?? {};
   if (!sock || sock.destroyed) {
     connectGateway();
@@ -209,11 +311,18 @@ app.whenReady().then(() => {
   connectGateway();
   createWindow();
 
+  // Tự động kết nối Gateway khi Electron khởi động.
+  gatewayClient.start();
+
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
     }
   });
+});
+
+app.on("before-quit", () => {
+  gatewayClient.stop();
 });
 
 app.on("window-all-closed", () => {
