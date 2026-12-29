@@ -37,6 +37,7 @@ require('./catalog');
 require('./questions');
 require('./rooms');
 require('./practice');
+require('./stats');
 
 const args = process.argv.slice(2);
 const socketArg = args.indexOf('--socket');

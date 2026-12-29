@@ -19,6 +19,7 @@ import {
   type RoomDetail,
   type RosterImportError,
 } from "@/lib/roomApi";
+import { getRoomStats, type RoomStatsResponse } from "@/lib/statsApi";
 import { downloadSampleRosterCsv, parseRosterFile, validateAndMapRows } from "./excelParser";
 import { TeacherRoomForm } from "./TeacherRoomForm";
 import styles from "./teacher.module.css";
@@ -109,6 +110,8 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
   const [rosterPage, setRosterPage] = useState(1);
   const [monitorPage, setMonitorPage] = useState(1);
   const [resultsPage, setResultsPage] = useState(1);
+  const [roomStats, setRoomStats] = useState<RoomStatsResponse | null>(null);
+  const [statsLoading, setStatsLoading] = useState(false);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -139,6 +142,25 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
   useEffect(() => {
     void fetchDetail(false);
   }, [fetchDetail]);
+
+  useEffect(() => {
+    if (activeTab !== "results" || !room || room.status === "WAITING") return;
+    let alive = true;
+    setStatsLoading(true);
+    getRoomStats(room.id)
+      .then((res) => {
+        if (alive) setRoomStats(res);
+      })
+      .catch(() => {
+        if (alive) setRoomStats(null);
+      })
+      .finally(() => {
+        if (alive) setStatsLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [activeTab, room]);
 
   useRoomsRealtime(() => {
     if (!editing) void fetchDetail(true);
@@ -748,27 +770,95 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
           </div>
         )}
 
-        {/* TAB 3: KẾT QUẢ */}
+        {/* TAB 3: KẾT QUẢ & THỐNG KÊ (FR-36 / FR-38) */}
         {activeTab === "results" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             <div className={styles.kpiGrid}>
               <div className={styles.kpiCard}>
                 <p className={styles.kpiLabel}>Đã nộp bài</p>
                 <p className={styles.kpiValue}>
-                  {submissions.length} / {activeStudents.length}
+                  {roomStats?.kpi.submittedCount ?? submissions.length} / {activeStudents.length}
                 </p>
               </div>
               <div className={styles.kpiCard}>
                 <p className={styles.kpiLabel}>Điểm trung bình</p>
-                <p className={styles.kpiValue}>{avgScore.toFixed(2)}</p>
+                <p className={styles.kpiValue} style={{ color: "#1e78a8" }}>
+                  {(roomStats?.kpi.avgScore ?? avgScore).toFixed(2)}
+                </p>
               </div>
               <div className={styles.kpiCard}>
-                <p className={styles.kpiLabel}>Số bài đạt (≥ 5.0)</p>
+                <p className={styles.kpiLabel}>Cao nhất / Thấp nhất</p>
+                <p className={styles.kpiValue}>
+                  {roomStats ? `${roomStats.kpi.maxScore.toFixed(2)} / ${roomStats.kpi.minScore.toFixed(2)}` : "—"}
+                </p>
+              </div>
+              <div className={styles.kpiCard}>
+                <p className={styles.kpiLabel}>Tỷ lệ Đạt</p>
                 <p className={styles.kpiValue} style={{ color: "#1d7a52" }}>
-                  {passCount}
+                  {roomStats ? `${roomStats.kpi.passRatePct}% (${roomStats.kpi.passCount})` : `${passCount}`}
                 </p>
               </div>
             </div>
+
+            {roomStats && roomStats.scoreDistribution.length > 0 && (
+              <div className={styles.previewBox}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <div style={{ fontWeight: 900, fontSize: "1.05rem" }}>Phân bố điểm của phòng (FR-38)</div>
+                  {statsLoading && <span style={{ fontSize: "0.84rem", color: "var(--ink-muted)", fontWeight: 700 }}>Đang cập nhật…</span>}
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {roomStats.scoreDistribution.map((b) => {
+                    const total = Math.max(1, roomStats.kpi.submittedCount);
+                    const pct = Math.round((b.count / total) * 100);
+                    return (
+                      <div key={b.label} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.9rem", fontWeight: 800 }}>
+                          <span>{b.label}</span>
+                          <span>{b.count} bài ({pct}%)</span>
+                        </div>
+                        <div className={styles.barTrack} style={{ height: 14 }}>
+                          <div className={styles.barFill} style={{ width: `${pct}%`, background: b.color }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {roomStats && roomStats.questionStats.length > 0 && (
+              <div className={styles.previewBox}>
+                <div style={{ fontWeight: 900, fontSize: "1.05rem" }}>
+                  Tỷ lệ trả lời đúng từng câu (xếp từ câu khó nhất)
+                </div>
+                <div className={styles.tableWrap}>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr>
+                        <th>Nội dung câu hỏi</th>
+                        <th>Chủ đề</th>
+                        <th>Độ khó</th>
+                        <th style={{ textAlign: "center" }}>Số SV gặp</th>
+                        <th style={{ textAlign: "right" }}>Tỷ lệ đúng</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {roomStats.questionStats.map((q) => (
+                        <tr key={q.questionId}>
+                          <td style={{ maxWidth: 340, fontWeight: 700 }}>{q.preview || "(Câu hỏi)"}</td>
+                          <td>{q.topicName}</td>
+                          <td>{q.difficulty}</td>
+                          <td style={{ textAlign: "center" }}>{q.assignedCount}</td>
+                          <td style={{ textAlign: "right", fontWeight: 900, color: q.correctPct < 50 ? "#b93b4b" : q.correctPct >= 80 ? "#1d7a52" : "#1e78a8" }}>
+                            {q.correctCount}/{q.assignedCount} ({q.correctPct}%)
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
               <button type="button" className="cute-btn cute-btn-blue" onClick={handleExportCsv}>

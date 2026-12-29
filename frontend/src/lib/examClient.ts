@@ -87,6 +87,8 @@ export const MSG = {
   PRACTICE_GET: 0x74,
   PRACTICE_SAVE_ANSWER: 0x76,
   PRACTICE_SUBMIT: 0x78,
+  STATS_STUDENT: 0x7a,
+  STATS_ROOM: 0x7c,
 } as const;
 
 export function isElectronRuntime(): boolean {

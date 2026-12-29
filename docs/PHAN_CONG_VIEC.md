@@ -90,7 +90,7 @@ Mỗi việc được giao cho người đã viết phần code đó, đối chi
 
 - [x] **H12.** Màn quản lý phòng cho admin (`/admin/rooms`), tái sử dụng `TeacherRoomsGrid`/`TeacherRoomForm`/`TeacherRoomDetailView`.
 - [ ] **H13.** Bot tự vào phòng, làm bài, nộp bài. Hiện mới đăng nhập và PING (CV-24).
-- [ ] **H14.** Thống kê bằng dữ liệu thật, gồm cả phần backend (CV-35).
+- [x] **H14.** Thống kê bằng dữ liệu thật, gồm cả phần backend (CV-35).
 - [ ] **H15.** Chạy tải 250 bot (CV-37).
 - [ ] **H16.** File cài đặt (CV-40), Server Console (CV-41).
 
