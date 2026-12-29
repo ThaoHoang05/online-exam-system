@@ -598,17 +598,16 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
                 <div>
                   <div style={{ fontWeight: 800, fontSize: "1.1rem", marginBottom: 4 }}>Phòng đang Chờ thi</div>
                   <div style={{ fontSize: "0.95rem", fontWeight: 600 }}>
-                    Khi bắt đầu, danh sách thí sinh sẽ được chốt và phòng sẽ chiếm 1/5 suất thi hệ thống.
+                    Phòng sẽ <strong>tự động rút đề trước {room.drawLeadMinutes} phút</strong> và tự mở đúng lịch{" "}
+                    <strong>{formatViDateTime(room.scheduledStartAt)}</strong>.
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="cute-btn cute-btn-primary"
-                  disabled={actionBusy || activeStudents.length === 0}
-                  onClick={() => void runStatusAction("START")}
+                <span
+                  className="cute-badge"
+                  style={{ background: "#fff8de", color: "#8f6706", borderColor: "#f3d473", padding: "8px 14px", fontSize: "0.92rem" }}
                 >
-                  Bắt đầu ca thi →
-                </button>
+                  Tự mở theo lịch
+                </span>
               </div>
             )}
 

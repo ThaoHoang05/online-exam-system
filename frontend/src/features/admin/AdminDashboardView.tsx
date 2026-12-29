@@ -165,6 +165,9 @@ export function AdminDashboardView() {
         <aside style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <section className={tStyles.formCard} style={{ padding: 20, gap: 12 }}>
             <h2 style={{ margin: 0, fontSize: "1.06rem", fontWeight: 900 }}>Lối tắt quản trị</h2>
+            <Link href="/admin/rooms" className="cute-btn cute-btn-primary">
+              Quản lý phòng thi →
+            </Link>
             <Link href="/admin/users" className="cute-btn cute-btn-soft">
               Quản lý tài khoản →
             </Link>
