@@ -25,7 +25,7 @@ Gateway là **server TCP viết bằng C, chạy một luồng**. Mọi client (
 
 ## 1. Build và chạy
 
-Cần `gcc`, `make`, Node.js ≥ 18 (cho backend và `node --test`) và Python 3 (cho kiểm thử tích hợp).
+Cần `gcc`, `make`, `libssl-dev` (OpenSSL), Node.js ≥ 18 (cho backend và `node --test`) và Python 3 (cho kiểm thử tích hợp).
 
 ```bash
 cd gateway
@@ -74,7 +74,7 @@ gateway/
 │   └── client.c          client dòng lệnh để thử giao thức
 └── test/
     ├── test_frame.c      unit test cho frame.c (không cần mạng)
-    └── test_server.py    kiểm thử tích hợp: tự bật backend + gateway, chạy 40 kịch bản
+    └── test_server.py    kiểm thử tích hợp: tự bật backend + gateway, chạy 43 kịch bản
 ```
 
 ### Vai trò từng file
@@ -88,7 +88,7 @@ gateway/
 | **`pending.c`** | Bảng 4096 ô cho các yêu cầu đang chờ backend. Cấp `ipcId = (thế hệ << 12) | ô`, nên tra ngược được trong O(1), và trả lời đến muộn của yêu cầu cũ không bao giờ khớp nhầm với yêu cầu mới dùng lại cùng ô. |
 | **`conn.c`** | Một kết nối: đặt non-blocking, cấp/giải phóng bộ nhớ. `connSendFrame` nối frame vào hàng đợi ghi rồi **gửi thử ngay**. Phần dư chờ sự kiện ghi (`connFlush`). Hàng đợi vượt giới hạn thì đóng (client đọc quá chậm). `connMarkClose` chỉ đánh dấu, không đóng ngay. `connWatch` đăng ký với poller đúng các sự kiện đang cần. |
 | **`stream.c`** | Bộ đệm đọc: bắt đầu 4 KB, nhân đôi khi đầy, tối đa vừa một frame lớn nhất (1 MB cho client, 16 MB cho IPC). Khi rỗng thì trả RAM. |
-| **`frame.c`** | Hàm thuần, không đụng socket: `frameParse` cắt một frame từ đầu bộ đệm và trả `OK` / `NEED_MORE` / `BAD`. `frameWriteHeader` dựng 9 byte header. Đọc/ghi số big-endian từng byte. `frameTypeName` trả tên loại để in log. |
+| **`frame.c`** | Hàm thuần, không đụng socket: `frameParse` cắt một frame từ đầu bộ đệm và trả `OK` / `NEED_MORE` / `BAD`. `frameWriteHeader` dựng 41 byte header, gồm SHA-256. Đọc/ghi số big-endian từng byte. `frameTypeName` trả tên loại để in log. |
 | **`poller.h`**, **`poller.c`** | Bọc `poll()`: giữ mảng `pollfd` dày đặc và bảng fd → vị trí, nên thêm / gỡ fd trong O(1). `pollerWait` chép kết quả ra mảng riêng để server thêm / gỡ fd giữa lúc xử lý mà không hỏng vòng duyệt. |
 | **`tcpopt.c`** | Đặt `TCP_NODELAY`, keepalive (10 s / 5 s / 3 lần) và `TCP_USER_TIMEOUT` 30 s cho mỗi kết nối. Đọc lại từ kernel để in log và kiểm chứng. |
 | **`clock.c`** | `monoMs()` (đồng hồ đơn điệu, để đo thời gian chờ) và `wallMs()` (giờ thực, gửi cho client đồng bộ đồng hồ). |
@@ -124,15 +124,16 @@ server.c ──► clients.c ◄──► backend.c ──► pending.c
 Mọi thông điệp, cả client ↔ gateway lẫn gateway ↔ backend, đều có cùng khung:
 
 ```
- 0         4      5          9
- +---------+------+----------+----------------------+
- | length  | type | corrId   | payload (JSON)       |
- | 4 byte  | 1    | 4 byte   | length - 5 byte      |
- +---------+------+----------+----------------------+
+ 0         4      5          9           41
+ +---------+------+----------+-----------+----------------------+
+ | length  | type | corrId   | SHA-256   | payload (JSON)       |
+ | 4 byte  | 1    | 4 byte   | 32 byte   | length - 37 byte     |
+ +---------+------+----------+-----------+----------------------+
 ```
 
 - `length`, `corrId` là số không dấu **big-endian**.
-- `length = 1 + 4 + độ dài payload`, **không** tính 4 byte của chính nó. Hợp lệ khi `5 ≤ length ≤ 5 + 1 MB` (đường IPC: 16 MB).
+- `length = 1 + 4 + 32 + độ dài payload`, **không** tính 4 byte của chính nó. Hợp lệ khi `37 ≤ length ≤ 37 + 1 MB` (đường IPC: 16 MB).
+- `SHA-256` tính trên 9 byte đầu nối với payload (`EVP_sha256` trong `frame.c`, `node:crypto` trong `backend/frame.js`). Bên nhận tính lại, lệch thì đóng kết nối. Mã băm **không có khóa** và **không mã hóa**: nó phát hiện gói bị hỏng, nhưng ai cố ý sửa gói vẫn tính lại được, và nội dung vẫn đọc được khi bắt gói.
 - `corrId` do client tự đánh số. Câu trả lời mang **đúng `corrId` của yêu cầu**, để client ghép câu hỏi với câu trả lời. Tin đẩy chủ động có `corrId = 0`.
 
 | Mã | Tên | Chiều | Payload |
@@ -270,6 +271,7 @@ readFrames:
       lặp frameParse:
         NEED_MORE → giữ phần dở, chờ lần đọc sau        (gói bị tách)
         BAD       → đóng: không còn biết frame sau bắt đầu ở đâu
+        BAD_HASH  → đóng: gói bị thay đổi trên đường
         OK        → handleFrame, cắt tiếp frame sau     (gói bị dính)
       streamConsume một lần sau khi cắt hết
 ```
@@ -368,11 +370,11 @@ Bộ đệm đọc và hàng đợi ghi được **trả RAM khi rỗng**, nên 
 
 `make test` chạy bốn bước:
 
-1. **`./test_frame`**: unit test `frame.c` với gói tách từng byte, hai frame dính nhau, `length` giả (quá lớn, quá nhỏ), payload rỗng, big-endian, biên 1 MB.
+1. **`./test_frame`**: unit test `frame.c` với gói tách từng byte, hai frame dính nhau, `length` giả (quá lớn, quá nhỏ), payload rỗng, big-endian, biên 1 MB, sửa từng byte thì bị SHA-256 phát hiện.
 2. **`node --test ../backend/test/*.test.js`**: unit test của backend. Nếu có biến `DATABASE_URL` thì chạy thêm kiểm thử đăng nhập qua gateway thật, trên một CSDL tạm tự tạo và tự xóa; không có thì bỏ qua phần này:
    `node --env-file=../.env.demo --test ../backend/test/*.test.js`
-3. **`python3 test/test_server.py ./server 5700`**: tự bật backend (`EXAM_TEST=1`) và gateway, chạy 40 kịch bản:
-   - giao thức: HELLO/PING, gói dính, gói tách, loại lạ, payload 512 KB, BYE, `length` giả;
+3. **`python3 test/test_server.py ./server 5700`**: tự bật backend (`EXAM_TEST=1`) và gateway, chạy 43 kịch bản:
+   - giao thức: HELLO/PING, gói dính, gói tách, loại lạ, payload 512 KB, BYE, `length` giả, gói bị sửa giữa đường;
    - tải và giới hạn: 300 client, client 301 bị từ chối, giới hạn theo IP, client đọc chậm (20.000 frame), client không đọc;
    - IPC: `SO_PEERCRED`, `IPC_CONN_OPEN`, đẩy `NOTICE`, `FORBIDDEN_TYPE`, `TIMEOUT`, trả lời muộn bị bỏ, backpressure, BYE chờ trả lời xong, kill backend, nối lại, gửi lại danh sách online;
    - hết giờ: idle, frame dở, PING giữ kết nối;
