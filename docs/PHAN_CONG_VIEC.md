@@ -82,7 +82,7 @@ Mỗi việc được giao cho người đã viết phần code đó, đối chi
 - [x] **H6.** Bỏ nút "Bắt đầu ca thi": nút gửi lệnh `START` mà server không có, phòng tự mở theo lịch (CV-32).
 - [x] **H7.** Đồng hồ thi lấy giờ server qua `getServerTime`. Lệnh PING hiện tại bị `main.cjs` chặn (CV-27).
 - [x] **H8.** Hỏi lại trước khi đăng xuất lúc đang thi (CV-27).
-- [ ] **H9.** Lưu danh sách mật khẩu ra file sau khi nhập thí sinh từ CSV (CV-19).
+- [x] **H9.** Lưu danh sách mật khẩu ra file sau khi nhập thí sinh từ CSV (CV-19).
 - [x] **H10.** Thêm lọc log theo người dùng (CV-34).
 - [x] **H11.** Gỡ `gateway/test/__pycache__` khỏi git và thêm vào `.gitignore`.
 

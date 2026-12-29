@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ChiiBear } from "@/components/mascot/Mascots";
 import { Dropdown, type DropdownOption } from "@/features/student/Dropdown";
 import cardStyles from "@/features/student/cards.module.css";
@@ -71,9 +71,11 @@ export function AdminUsersView() {
   const [tEmail, setTEmail] = useState("");
   const [creating, setCreating] = useState(false);
 
-  // Nhập CSV sinh viên
+  // Nhập CSV sinh viên (H9)
+  const csvFileInputRef = useRef<HTMLInputElement>(null);
   const [showImport, setShowImport] = useState(false);
   const [csvText, setCsvText] = useState("login_name,display_name,student_no,email\n");
+  const [csvFileName, setCsvFileName] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<{
     dryRun: boolean;
@@ -81,6 +83,61 @@ export function AdminUsersView() {
     skippedCount: number;
     errorCount: number;
   } | null>(null);
+
+  function csvEscape(v: string | null | undefined): string {
+    return `"${String(v ?? "").replaceAll('"', '""')}"`;
+  }
+
+  function handlePickCsvFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = String(reader.result ?? "").replace(/^\uFEFF/, "");
+      setCsvText(content);
+      setCsvFileName(file.name);
+      setImportResult(null);
+    };
+    reader.readAsText(file, "utf-8");
+  }
+
+  function handleDownloadSampleCsv() {
+    const sample =
+      "login_name,display_name,student_no,email\n" +
+      "sv201,Nguyễn Văn An,20225201,an.nv225201@sis.hust.edu.vn\n" +
+      "sv202,Trần Thị Bình,20225202,binh.tt225202@sis.hust.edu.vn\n";
+    const blob = new Blob(["\uFEFF" + sample], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "mau_nhap_tai_khoan_sv.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleExportPasswordsCsv() {
+    if (!importResult || importResult.dryRun || importResult.created.length === 0) return;
+    const header = "STT,Tên đăng nhập,Họ và tên,MSSV,Mật khẩu tạm\n";
+    const lines = importResult.created
+      .map((c, idx) =>
+        [idx + 1, c.loginName, c.displayName, c.studentNo, c.tempPassword ?? ""]
+          .map((v) => csvEscape(String(v)))
+          .join(",")
+      )
+      .join("\n");
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+    const blob = new Blob(["\uFEFF" + header + lines], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `mat_khau_sinh_vien_${stamp}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify(`Đã xuất file mật khẩu tạm cho ${importResult.created.length} sinh viên.`);
+  }
 
   function notify(msg: string) {
     setErrMsg(null);
@@ -250,7 +307,33 @@ export function AdminUsersView() {
 
       {showImport && (
         <div className={`${tStyles.formCard} animate-pop`}>
-          <h2 style={{ margin: 0, fontSize: "1.12rem", fontWeight: 900 }}>Nhập danh sách sinh viên (CSV)</h2>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+            <h2 style={{ margin: 0, fontSize: "1.12rem", fontWeight: 900 }}>Nhập danh sách sinh viên (CSV)</h2>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <input
+                ref={csvFileInputRef}
+                type="file"
+                accept=".csv,.txt"
+                onChange={handlePickCsvFile}
+                style={{ display: "none" }}
+              />
+              <button
+                type="button"
+                className={`${tStyles.smallBtn} ${tStyles.smallBtnBlue}`}
+                onClick={() => csvFileInputRef.current?.click()}
+              >
+                Chọn file .csv
+              </button>
+              <button type="button" className={tStyles.smallBtn} onClick={handleDownloadSampleCsv}>
+                Tải file mẫu
+              </button>
+            </div>
+          </div>
+          {csvFileName && (
+            <div style={{ fontSize: "0.86rem", fontWeight: 700, color: "#1d7a52" }}>
+              Đã nạp file: {csvFileName}
+            </div>
+          )}
           <textarea
             className={tStyles.textarea}
             style={{ fontFamily: "ui-monospace, Consolas, monospace", minHeight: 110 }}
@@ -266,19 +349,36 @@ export function AdminUsersView() {
             </button>
           </div>
           {importResult && (
-            <div style={{ fontSize: "0.9rem", fontWeight: 700 }}>
+            <div style={{ fontSize: "0.9rem", fontWeight: 700, display: "flex", flexDirection: "column", gap: 10 }}>
               <p style={{ margin: "4px 0" }}>
                 {importResult.dryRun ? "[Kiểm tra thử] " : ""}
                 Sẽ tạo / Đã tạo: <strong>{importResult.created.length}</strong> · Bỏ qua (đã có): <strong>{importResult.skippedCount}</strong> · Lỗi: <strong>{importResult.errorCount}</strong>
               </p>
               {!importResult.dryRun && importResult.created.length > 0 && (
-                <div style={{ maxHeight: 140, overflowY: "auto", background: "var(--bg-cream)", padding: 10, borderRadius: 10 }}>
-                  {importResult.created.map((c) => (
-                    <div key={c.loginName}>
-                      {c.loginName} ({c.studentNo}) — Mật khẩu tạm: <code>{c.tempPassword}</code>
-                    </div>
-                  ))}
-                </div>
+                <>
+                  <div
+                    className={tStyles.alertWarn}
+                    style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}
+                  >
+                    <span>
+                      ⚠ Mật khẩu tạm chỉ hiển thị <strong>duy nhất 1 lần</strong>. Hãy lưu file CSV ngay trước khi đóng!
+                    </span>
+                    <button
+                      type="button"
+                      className="cute-btn cute-btn-primary"
+                      onClick={handleExportPasswordsCsv}
+                    >
+                      ⬇ Lưu danh sách mật khẩu ra CSV
+                    </button>
+                  </div>
+                  <div style={{ maxHeight: 160, overflowY: "auto", background: "var(--bg-cream)", padding: 10, borderRadius: 10 }}>
+                    {importResult.created.map((c) => (
+                      <div key={c.loginName}>
+                        {c.loginName} ({c.studentNo}) — Mật khẩu tạm: <code>{c.tempPassword}</code>
+                      </div>
+                    ))}
+                  </div>
+                </>
               )}
             </div>
           )}
