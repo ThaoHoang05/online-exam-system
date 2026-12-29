@@ -5,16 +5,10 @@ import { useEffect, useMemo, useState } from "react";
 import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/ChiikawaMascots";
 import { ACCENT_STYLES } from "@/features/student-chii/data";
 import cardStyles from "@/features/student-chii/chii-cards.module.css";
-import {
-  countSubjectQuestions,
-  INITIAL_BANK_QUESTIONS,
-  INITIAL_BANK_SUBJECTS,
-  loadBankQuestions,
-  loadBankSubjects,
-  type BankQuestion,
-  type BankSubject,
-  type QuestionBankKind,
-} from "./teacherData";
+import { listCatalog, type CatalogSubject } from "@/lib/questionBankApi";
+import { type QuestionBankKind } from "./teacherData";
+
+const ACCENTS = ["pink", "blue", "yellow", "lavender", "mint"] as const;
 
 function SubjectMascot({ accent }: { accent: string }) {
   if (accent === "blue" || accent === "mint") return <HachiCat size={66} />;
@@ -24,14 +18,27 @@ function SubjectMascot({ accent }: { accent: string }) {
 
 export function TeacherSubjectsGrid() {
   const [bank, setBank] = useState<QuestionBankKind>("EXAM");
-  const [subjects, setSubjects] = useState<BankSubject[]>(INITIAL_BANK_SUBJECTS);
-  const [questions, setQuestions] = useState<BankQuestion[]>(INITIAL_BANK_QUESTIONS);
+  const [subjects, setSubjects] = useState<CatalogSubject[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
 
+  async function refresh(selectedBank: QuestionBankKind) {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await listCatalog(selectedBank);
+      setSubjects(res.subjects);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Không thể tải danh sách môn học.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
-    setSubjects(loadBankSubjects());
-    setQuestions(loadBankQuestions());
-  }, []);
+    void refresh(bank);
+  }, [bank]);
 
   const visibleSubjects = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -45,7 +52,7 @@ export function TeacherSubjectsGrid() {
         <h1 className={cardStyles.pageTitle}>Ngân hàng đề theo môn học</h1>
       </div>
 
-      {/* Clean underline switcher: 2 separate banks (EXAM vs PRACTICE) */}
+      {/* 2 kho tách biệt (EXAM vs PRACTICE) */}
       <div className={cardStyles.detailTabs} role="tablist" aria-label="Chọn loại ngân hàng đề">
         <button
           type="button"
@@ -70,16 +77,30 @@ export function TeacherSubjectsGrid() {
 
       <div className={cardStyles.contentLayout}>
         <div>
-          {visibleSubjects.length === 0 ? (
+          {loading ? (
+            <div className={cardStyles.emptyState}>
+              <ChiiBear size={64} mood="study" />
+              <p style={{ margin: 0 }}>Đang tải danh mục môn học...</p>
+            </div>
+          ) : error ? (
+            <div className={cardStyles.emptyState}>
+              <ChiiBear size={64} mood="worried" />
+              <p style={{ margin: 0, color: "#b93b4b" }}>{error}</p>
+              <button type="button" className="cute-btn cute-btn-blue" onClick={() => void refresh(bank)}>
+                Thử lại
+              </button>
+            </div>
+          ) : visibleSubjects.length === 0 ? (
             <div className={cardStyles.emptyState}>
               <ChiiBear size={68} mood="sleepy" />
               <p style={{ margin: 0 }}>Không tìm thấy môn học nào.</p>
             </div>
           ) : (
             <div className={cardStyles.list}>
-              {visibleSubjects.map((subject) => {
-                const accent = ACCENT_STYLES[subject.accent];
-                const counts = countSubjectQuestions(subject.id, questions, bank);
+              {visibleSubjects.map((subject, idx) => {
+                const accentKey = ACCENTS[idx % ACCENTS.length];
+                const accent = ACCENT_STYLES[accentKey];
+                const vis = subject.counts.visible;
                 const topicTotal = subject.chapters.reduce((s, ch) => s + ch.topics.length, 0);
 
                 return (
@@ -89,7 +110,7 @@ export function TeacherSubjectsGrid() {
                     className={`${cardStyles.rowCard} animate-pop`}
                   >
                     <div className={cardStyles.rowThumb} style={{ background: accent.bg }}>
-                      <SubjectMascot accent={subject.accent} />
+                      <SubjectMascot accent={accentKey} />
                     </div>
 
                     <div className={cardStyles.rowBody}>
@@ -108,15 +129,12 @@ export function TeacherSubjectsGrid() {
                       </div>
 
                       <p className={cardStyles.rowSubjectLine} style={{ color: accent.text }}>
-                        {counts.total} câu (Dễ {counts.byLevel.EASY} · TB {counts.byLevel.MEDIUM} · Khó {counts.byLevel.HARD})
+                        {vis.total} câu hiển thị (Dễ {vis.EASY} · TB {vis.MEDIUM} · Khó {vis.HARD})
                       </p>
 
                       <p className={cardStyles.rowInfoLine}>
                         {subject.chapters.length} chương · {topicTotal} chủ đề
-                      </p>
-
-                      <p className={cardStyles.rowInfoLine}>
-                        Cập nhật gần nhất: {subject.updatedAt}
+                        {subject.counts.hidden.total > 0 ? ` · ${subject.counts.hidden.total} câu đã ẩn` : ""}
                       </p>
                     </div>
                   </Link>

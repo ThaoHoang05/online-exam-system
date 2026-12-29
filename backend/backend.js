@@ -30,6 +30,8 @@ const { getSettings, loadSettings } = require('./settings');
 // Nạp các file lệnh nghiệp vụ ở đây (mỗi file tự gọi register), ví dụ: require('./rooms');
 require('./accounts');
 require('./logs');
+require('./catalog');
+require('./questions');
 
 const args = process.argv.slice(2);
 const socketArg = args.indexOf('--socket');

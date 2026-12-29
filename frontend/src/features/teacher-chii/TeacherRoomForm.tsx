@@ -5,13 +5,16 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { ChiiDropdown } from "@/features/student-chii/ChiiDropdown";
 import cardStyles from "@/features/student-chii/chii-cards.module.css";
+import {
+  checkExamMatrix,
+  listCatalog,
+  type CatalogSubject,
+  type MatrixCheckResult,
+} from "@/lib/questionBankApi";
 import styles from "./teacher.module.css";
 import {
-  INITIAL_BANK_SUBJECTS,
-  loadBankSubjects,
   loadTeacherRooms,
   saveTeacherRooms,
-  type BankSubject,
   type MatrixRule,
   type TeacherRoom,
 } from "./teacherData";
@@ -29,11 +32,13 @@ function formatViDateTimeFromInput(isoLocal: string): { display: string; ts: num
   return { display: `${dd}/${mm}/${yyyy} · ${hh}:${min}`, ts: d.getTime() };
 }
 
+const DIFF_LABELS = { EASY: "Dễ", MEDIUM: "Trung bình", HARD: "Khó" } as const;
+
 export function TeacherRoomForm() {
   const router = useRouter();
-  const [subjects, setSubjects] = useState<BankSubject[]>(INITIAL_BANK_SUBJECTS);
+  const [subjects, setSubjects] = useState<CatalogSubject[]>([]);
   const [name, setName] = useState("");
-  const [subjectId, setSubjectId] = useState<string>(INITIAL_BANK_SUBJECTS[0].id);
+  const [subjectId, setSubjectId] = useState<string>("");
   const [openIso, setOpenIso] = useState("2026-12-30T09:00");
   const [closeIso, setCloseIso] = useState("2026-12-30T10:30");
   const [durationMin, setDurationMin] = useState(45);
@@ -41,26 +46,36 @@ export function TeacherRoomForm() {
   const [shuffleQuestions, setShuffleQuestions] = useState(true);
   const [allowReview, setAllowReview] = useState(true);
   const [matrixMap, setMatrixMap] = useState<Record<string, { easy: number; medium: number; hard: number }>>({});
+  const [matrixResult, setMatrixResult] = useState<MatrixCheckResult | null>(null);
+  const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setSubjects(loadBankSubjects());
+    listCatalog("EXAM")
+      .then((res) => {
+        setSubjects(res.subjects);
+        if (res.subjects[0]) setSubjectId(res.subjects[0].id);
+      })
+      .catch(() => {});
   }, []);
 
   const currentSubject = useMemo(
-    () => subjects.find((s) => s.id === subjectId) ?? subjects[0],
+    () => subjects.find((s) => s.id === subjectId) ?? subjects[0] ?? null,
     [subjects, subjectId]
   );
 
-  const flatTopics = useMemo(
-    () =>
-      currentSubject.chapters.flatMap((ch) =>
-        ch.topics.map((t) => ({ id: t.id, title: t.title, chapterTitle: ch.title }))
-      ),
-    [currentSubject]
-  );
+  const flatTopics = useMemo(() => {
+    if (!currentSubject) return [];
+    return currentSubject.chapters.flatMap((ch) =>
+      ch.topics.map((t) => ({
+        id: t.id,
+        title: t.name,
+        chapterTitle: ch.name,
+        avail: t.counts.visible,
+      }))
+    );
+  }, [currentSubject]);
 
-  // Default 2 questions on first topic when switching subject if empty
   useEffect(() => {
     if (flatTopics.length === 0) return;
     setMatrixMap((prev) => {
@@ -83,15 +98,52 @@ export function TeacherRoomForm() {
 
   function updateCell(topicId: string, field: "easy" | "medium" | "hard", raw: string) {
     const val = Math.max(0, Math.min(50, Number(raw) || 0));
+    setMatrixResult(null);
     setMatrixMap((prev) => {
       const cur = prev[topicId] ?? { easy: 0, medium: 0, hard: 0 };
       return { ...prev, [topicId]: { ...cur, [field]: val } };
     });
   }
 
-  function handleSubmit(e: FormEvent) {
+  function buildMatrixPayload() {
+    return flatTopics
+      .map((t) => {
+        const c = matrixMap[t.id] ?? { easy: 0, medium: 0, hard: 0 };
+        return { topicId: t.id, easy: c.easy, medium: c.medium, hard: c.hard };
+      })
+      .filter((r) => r.easy + r.medium + r.hard > 0);
+  }
+
+  async function runMatrixCheck(): Promise<boolean> {
+    const payload = buildMatrixPayload();
+    if (payload.length === 0) {
+      setError("Ma trận đề cần có ít nhất 1 câu hỏi.");
+      return false;
+    }
+    setChecking(true);
+    try {
+      const res = await checkExamMatrix("EXAM", payload);
+      setMatrixResult(res);
+      if (!res.ok) {
+        const first = res.shortages[0];
+        setError(
+          `Ngân hàng thiếu câu hỏi: ${first.topicName} · ${DIFF_LABELS[first.difficulty]}: cần ${first.needed}, có ${first.available} (thiếu ${first.missing}).`
+        );
+        return false;
+      }
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Không thể kiểm tra cơ cấu đề.");
+      return false;
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    if (!currentSubject) return;
 
     if (!name.trim()) {
       setError("Vui lòng nhập tên phòng thi.");
@@ -101,8 +153,8 @@ export function TeacherRoomForm() {
       setError("Thời lượng làm bài cần nằm trong khoảng 5 – 180 phút.");
       return;
     }
-    if (totalQuestions <= 0) {
-      setError("Ma trận đề cần có ít nhất 1 câu hỏi.");
+    if (totalQuestions < 5 || totalQuestions > 100) {
+      setError("Tổng số câu một đề cần nằm trong khoảng 5 – 100 câu (FR-17).");
       return;
     }
 
@@ -112,6 +164,9 @@ export function TeacherRoomForm() {
       setError("Thời gian đóng phòng phải sau thời gian mở phòng.");
       return;
     }
+
+    const matrixOk = await runMatrixCheck();
+    if (!matrixOk) return;
 
     const matrix: MatrixRule[] = flatTopics
       .map((t) => {
@@ -134,7 +189,7 @@ export function TeacherRoomForm() {
       name: name.trim(),
       subjectId: currentSubject.id,
       subjectName: currentSubject.name,
-      accent: currentSubject.accent,
+      accent: "pink",
       status: "WAITING",
       openAt: openParsed.display,
       openAtTs: openParsed.ts,
@@ -179,7 +234,10 @@ export function TeacherRoomForm() {
             <ChiiDropdown
               value={subjectId}
               options={subjects.map((s) => ({ value: s.id, label: s.name }))}
-              onChange={setSubjectId}
+              onChange={(val) => {
+                setSubjectId(val);
+                setMatrixResult(null);
+              }}
               ariaLabel="Chọn môn học"
             />
           </div>
@@ -259,11 +317,24 @@ export function TeacherRoomForm() {
         <div className={styles.field}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
             <span className={styles.label} style={{ fontSize: "1.06rem" }}>
-              Ma trận đề thi theo chủ đề × độ khó
+              Ma trận đề thi theo chủ đề × độ khó (5–100 câu)
             </span>
-            <span className="cute-badge" style={{ background: "var(--pink-soft)", color: "var(--pink-dark)", borderColor: "#f7c7d5", fontSize: "0.92rem", padding: "5px 14px" }}>
-              Tổng số câu mỗi đề: {totalQuestions} câu
-            </span>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className={`${styles.smallBtn} ${styles.smallBtnBlue}`}
+                disabled={checking}
+                onClick={() => {
+                  setError(null);
+                  void runMatrixCheck();
+                }}
+              >
+                {checking ? "Đang kiểm tra..." : "Kiểm tra đủ câu"}
+              </button>
+              <span className="cute-badge" style={{ background: "var(--pink-soft)", color: "var(--pink-dark)", borderColor: "#f7c7d5", fontSize: "0.92rem", padding: "5px 14px" }}>
+                Tổng: {totalQuestions} câu
+              </span>
+            </div>
           </div>
 
           <div className={styles.tableWrap}>
@@ -271,9 +342,9 @@ export function TeacherRoomForm() {
               <thead>
                 <tr>
                   <th>Chương / Chủ đề</th>
-                  <th style={{ width: 110, textAlign: "center" }}>Dễ</th>
-                  <th style={{ width: 110, textAlign: "center" }}>Trung bình</th>
-                  <th style={{ width: 110, textAlign: "center" }}>Khó</th>
+                  <th style={{ width: 135, textAlign: "center" }}>Dễ</th>
+                  <th style={{ width: 135, textAlign: "center" }}>Trung bình</th>
+                  <th style={{ width: 135, textAlign: "center" }}>Khó</th>
                 </tr>
               </thead>
               <tbody>
@@ -285,45 +356,55 @@ export function TeacherRoomForm() {
                         <div style={{ fontWeight: 800 }}>{topic.title}</div>
                         <div style={{ fontSize: "0.84rem", color: "var(--ink-muted)" }}>{topic.chapterTitle}</div>
                       </td>
-                      <td style={{ textAlign: "center" }}>
-                        <input
-                          type="number"
-                          min={0}
-                          max={50}
-                          className={styles.numCellInput}
-                          value={cell.easy}
-                          onChange={(e) => updateCell(topic.id, "easy", e.target.value)}
-                          aria-label={`${topic.title} - Dễ`}
-                        />
-                      </td>
-                      <td style={{ textAlign: "center" }}>
-                        <input
-                          type="number"
-                          min={0}
-                          max={50}
-                          className={styles.numCellInput}
-                          value={cell.medium}
-                          onChange={(e) => updateCell(topic.id, "medium", e.target.value)}
-                          aria-label={`${topic.title} - Trung bình`}
-                        />
-                      </td>
-                      <td style={{ textAlign: "center" }}>
-                        <input
-                          type="number"
-                          min={0}
-                          max={50}
-                          className={styles.numCellInput}
-                          value={cell.hard}
-                          onChange={(e) => updateCell(topic.id, "hard", e.target.value)}
-                          aria-label={`${topic.title} - Khó`}
-                        />
-                      </td>
+                      {(["easy", "medium", "hard"] as const).map((field) => {
+                        const availKey = field.toUpperCase() as "EASY" | "MEDIUM" | "HARD";
+                        const avail = topic.avail[availKey];
+                        const over = cell[field] > avail;
+                        return (
+                          <td key={field} style={{ textAlign: "center" }}>
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                              <input
+                                type="number"
+                                min={0}
+                                max={50}
+                                className={styles.numCellInput}
+                                style={over ? { borderColor: "#d94f62", background: "#fff0f2", color: "#b93b4b" } : undefined}
+                                value={cell[field]}
+                                onChange={(e) => updateCell(topic.id, field, e.target.value)}
+                                aria-label={`${topic.title} - ${DIFF_LABELS[availKey]}`}
+                              />
+                              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: over ? "#b93b4b" : "var(--ink-muted)" }}>
+                                /{avail}
+                              </span>
+                            </div>
+                          </td>
+                        );
+                      })}
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
+
+          {matrixResult && matrixResult.ok && (
+            <div className={styles.alertSuccess}>
+              ✓ Ngân hàng đủ câu cho toàn bộ {matrixResult.totalRequested} câu đã chọn.
+            </div>
+          )}
+
+          {matrixResult && !matrixResult.ok && (
+            <div className={styles.alertWarn} role="alert">
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <strong>Thiếu câu hỏi trong ngân hàng Đề thi:</strong>
+                {matrixResult.shortages.map((s) => (
+                  <span key={`${s.topicId}-${s.difficulty}`}>
+                    • {s.topicName} · {DIFF_LABELS[s.difficulty]}: cần {s.needed}, có {s.available} (thiếu {s.missing})
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {error && (
@@ -336,7 +417,7 @@ export function TeacherRoomForm() {
           <Link href="/teacher/rooms" className="cute-btn cute-btn-soft">
             Hủy
           </Link>
-          <button type="submit" className="cute-btn cute-btn-primary">
+          <button type="submit" className="cute-btn cute-btn-primary" disabled={checking}>
             Tạo phòng &amp; sang thêm thí sinh →
           </button>
         </div>
