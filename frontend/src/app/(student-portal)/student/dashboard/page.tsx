@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { StudentStatsView } from "@/features/student/StudentStatsView";
 
-export default function StudentDashboardRedirect() {
-  redirect("/student/rooms");
+export default function StudentDashboardPage() {
+  return <StudentStatsView />;
 }

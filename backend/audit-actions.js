@@ -3,6 +3,7 @@
 module.exports = Object.freeze([
   'auth.login', 'auth.logout', 'auth.change_password', 'session.revoked',
   'account.create', 'account.import', 'account.set_role', 'account.lock', 'account.unlock', 'account.reset_password', 'account.delete',
+  'catalog.create', 'catalog.edit', 'catalog.delete',
   'question.create', 'question.edit', 'question.hide', 'question.delete',
   'room.create', 'room.edit', 'room.start', 'room.pause', 'room.resume', 'room.extend', 'room.force_close',
   'exam.submit', 'exam.auto_submit', 'exam.device_switch',

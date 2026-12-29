@@ -1,4 +1,4 @@
-import { TeacherSubjectsGrid } from "@/features/teacher-chii/TeacherSubjectsGrid";
+import { TeacherSubjectsGrid } from "@/features/teacher/TeacherSubjectsGrid";
 
 export const metadata = { title: "Ngân hàng đề · Giảng viên" };
 

@@ -1,4 +1,4 @@
-import { AdminUsersView } from "@/features/admin-chii/AdminUsersView";
+import { AdminUsersView } from "@/features/admin/AdminUsersView";
 
 export const metadata = { title: "Người dùng · Admin" };
 

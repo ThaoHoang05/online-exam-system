@@ -1,7 +1,7 @@
-import { ChiiAuth } from "@/features/student-chii/ChiiAuth";
+import { AuthView } from "@/features/student/AuthView";
 
 export const metadata = { title: "Đăng nhập" };
 
 export default function Page() {
-  return <ChiiAuth mode="login" />;
+  return <AuthView mode="login" />;
 }

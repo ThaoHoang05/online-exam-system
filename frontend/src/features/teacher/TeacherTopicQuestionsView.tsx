@@ -1,0 +1,785 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { ChiiBear } from "@/components/mascot/Mascots";
+import { Dropdown, type DropdownOption } from "@/features/student/Dropdown";
+import { LEVEL_LABELS, type DifficultyLevel, type QuestionBlock } from "@/features/student/data";
+import cardStyles from "@/features/student/cards.module.css";
+import examStyles from "@/features/student/exam.module.css";
+import {
+  createQuestion,
+  deleteQuestion,
+  listCatalog,
+  listQuestions,
+  setQuestionVisibility,
+  updateQuestion,
+  type AuthorSummary,
+  type CatalogSubject,
+  type QuestionItem,
+} from "@/lib/questionBankApi";
+import styles from "./teacher.module.css";
+import { type QuestionBankKind } from "./teacherData";
+
+const LABELS = ["A", "B", "C", "D", "E", "F"];
+const MAX_OPTIONS = 6;
+
+const LEVEL_FILTER_OPTIONS: DropdownOption<"ALL" | DifficultyLevel>[] = [
+  { value: "ALL", label: "Tất cả mức độ", dotColor: "#c9b5ae" },
+  { value: "EASY", label: "Dễ", dotColor: "#6fd3a6" },
+  { value: "MEDIUM", label: "Trung bình", dotColor: "#ffd966" },
+  { value: "HARD", label: "Khó", dotColor: "#f06e7d" },
+];
+
+const VISIBILITY_FILTER_OPTIONS: DropdownOption<"ALL" | "VISIBLE" | "HIDDEN">[] = [
+  { value: "ALL", label: "Tất cả trạng thái", dotColor: "#c9b5ae" },
+  { value: "VISIBLE", label: "Đang hiển thị", dotColor: "#6fd3a6" },
+  { value: "HIDDEN", label: "Đã ẩn", dotColor: "#a3938d" },
+];
+
+export function TeacherTopicQuestionsView({
+  subjectId,
+  topicId,
+}: {
+  subjectId: string;
+  topicId: string;
+}) {
+  const searchParams = useSearchParams();
+  const initialBank: QuestionBankKind = searchParams.get("bank") === "PRACTICE" ? "PRACTICE" : "EXAM";
+
+  const [bank, setBank] = useState<QuestionBankKind>(initialBank);
+  const [subject, setSubject] = useState<CatalogSubject | null>(null);
+  const [authors, setAuthors] = useState<AuthorSummary[]>([]);
+  const [items, setItems] = useState<QuestionItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [loading, setLoading] = useState(true);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+
+  // Bộ lọc FR-12
+  const [searchQuery, setSearchQuery] = useState("");
+  const [levelFilter, setLevelFilter] = useState<"ALL" | DifficultyLevel>("ALL");
+  const [authorFilter, setAuthorFilter] = useState<string>("ALL");
+  const [visibilityFilter, setVisibilityFilter] = useState<"ALL" | "VISIBLE" | "HIDDEN">("ALL");
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Editor (2-6 lựa chọn A-F, hỗ trợ nhiều đáp án đúng)
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<QuestionItem | null>(null);
+  const [qBank, setQBank] = useState<QuestionBankKind>(initialBank);
+  const [qLevel, setQLevel] = useState<DifficultyLevel>("MEDIUM");
+  const [qText, setQText] = useState("");
+  const [qCode, setQCode] = useState("");
+  const [optValues, setOptValues] = useState<string[]>(["", "", "", ""]);
+  const [correctIndices, setCorrectIndices] = useState<number[]>([0]);
+  const [explanation, setExplanation] = useState("");
+  const [formErr, setFormErr] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const chapterAndTopic = useMemo(() => {
+    if (!subject) return null;
+    for (const ch of subject.chapters) {
+      const tp = ch.topics.find((t) => t.id === topicId);
+      if (tp) return { chapter: ch, topic: tp };
+    }
+    return null;
+  }, [subject, topicId]);
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setLoadErr(null);
+    try {
+      const [catRes, qRes] = await Promise.all([
+        listCatalog(bank),
+        listQuestions({
+          bank,
+          subjectId,
+          topicId,
+          q: searchQuery.trim() || undefined,
+          difficulty: levelFilter === "ALL" ? null : levelFilter,
+          authorId: authorFilter === "ALL" ? null : authorFilter,
+          visibility: visibilityFilter === "ALL" ? null : visibilityFilter,
+          page,
+        }),
+      ]);
+      setSubject(catRes.subjects.find((s) => s.id === subjectId) ?? null);
+      setAuthors(catRes.authors);
+      setItems(qRes.items);
+      setTotal(qRes.total);
+      setPageSize(qRes.pageSize || 20);
+    } catch (e) {
+      setLoadErr(e instanceof Error ? e.message : "Không thể tải danh sách câu hỏi.");
+    } finally {
+      setLoading(false);
+    }
+  }, [bank, subjectId, topicId, searchQuery, levelFilter, authorFilter, visibilityFilter, page]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [bank, searchQuery, levelFilter, authorFilter, visibilityFilter]);
+
+  function notify(msg: string) {
+    setToast(msg);
+    window.setTimeout(() => setToast(null), 4000);
+  }
+
+  function openNewQuestion() {
+    setEditingItem(null);
+    setQBank(bank);
+    setQLevel("MEDIUM");
+    setQText("");
+    setQCode("");
+    setOptValues(["", "", "", ""]);
+    setCorrectIndices([0]);
+    setExplanation("");
+    setFormErr(null);
+    setEditorOpen(true);
+  }
+
+  function openEditQuestion(q: QuestionItem) {
+    setEditingItem(q);
+    setQBank(q.bank);
+    setQLevel(q.difficulty);
+    const textBlock = q.contentBlocks.find((b) => b.type === "text");
+    const codeBlock = q.contentBlocks.find((b) => b.type === "code");
+    setQText(textBlock && textBlock.type === "text" ? textBlock.value : "");
+    setQCode(codeBlock && codeBlock.type === "code" ? codeBlock.value : "");
+
+    const vals = q.options.slice(0, MAX_OPTIONS).map((o) =>
+      o.content.map((b) => (b.type === "image" ? b.alt : b.value)).join(" ")
+    );
+    setOptValues(vals.length >= 2 ? vals : ["", ""]);
+    const rightSet = new Set(q.answerKey.optionIds);
+    const idxs = q.options.map((o, i) => (rightSet.has(o.id) ? i : -1)).filter((i) => i >= 0 && i < MAX_OPTIONS);
+    setCorrectIndices(idxs.length > 0 ? idxs : [0]);
+    setExplanation(q.explanation ?? "");
+    setFormErr(null);
+    setEditorOpen(true);
+  }
+
+  function toggleCorrectIndex(idx: number) {
+    setCorrectIndices((prev) =>
+      prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx].sort((a, b) => a - b)
+    );
+  }
+
+  function removeOptionAt(idx: number) {
+    if (optValues.length <= 2) return;
+    setOptValues((prev) => prev.filter((_, i) => i !== idx));
+    setCorrectIndices((prev) =>
+      prev
+        .filter((i) => i !== idx)
+        .map((i) => (i > idx ? i - 1 : i))
+    );
+  }
+
+  async function handleSaveQuestion(e: FormEvent) {
+    e.preventDefault();
+    if (!subject || !chapterAndTopic || submitting) return;
+    setFormErr(null);
+
+    const textTrim = qText.trim();
+    if (!textTrim) {
+      setFormErr("Vui lòng nhập nội dung câu hỏi.");
+      return;
+    }
+    if ([...textTrim].length > 2000) {
+      setFormErr("Nội dung câu hỏi tối đa 2.000 ký tự.");
+      return;
+    }
+    if (optValues.length < 2 || optValues.length > MAX_OPTIONS) {
+      setFormErr("Câu hỏi cần từ 2 đến 6 phương án (A–F).");
+      return;
+    }
+
+    const trimmedOpts = optValues.map((v) => v.trim());
+    if (trimmedOpts.some((v) => !v)) {
+      setFormErr("Vui lòng điền đầy đủ nội dung cho tất cả phương án (hoặc xóa dòng trống).");
+      return;
+    }
+    if (trimmedOpts.some((v) => [...v].length > 500)) {
+      setFormErr("Mỗi phương án tối đa 500 ký tự.");
+      return;
+    }
+    const lowerSet = new Set(trimmedOpts.map((v) => v.toLowerCase()));
+    if (lowerSet.size !== trimmedOpts.length) {
+      setFormErr("Các phương án lựa chọn không được trùng nội dung nhau.");
+      return;
+    }
+    if (correctIndices.length === 0) {
+      setFormErr("Vui lòng chọn ít nhất 1 đáp án đúng.");
+      return;
+    }
+    if ([...explanation.trim()].length > 2000) {
+      setFormErr("Giải thích tối đa 2.000 ký tự.");
+      return;
+    }
+
+    const contentBlocks: QuestionBlock[] = [{ type: "text", value: textTrim }];
+    if (qCode.trim()) {
+      contentBlocks.push({ type: "code", lang: "c", value: qCode.trim() });
+    }
+
+    const options = trimmedOpts.map((text, i) => ({
+      id: editingItem?.options[i]?.id ?? `o${i + 1}`,
+      text,
+    }));
+    const optionIds = correctIndices.map((idx) => options[idx]?.id).filter(Boolean) as string[];
+
+    setSubmitting(true);
+    try {
+      if (editingItem) {
+        const res = await updateQuestion({
+          questionId: editingItem.id,
+          topicId,
+          bank: qBank,
+          difficulty: qLevel,
+          contentBlocks,
+          options,
+          answerKey: { optionIds },
+          explanation: explanation.trim() || undefined,
+        });
+        notify(
+          res.versioned
+            ? `Câu đã từng thi nên đã tạo phiên bản mới (v${res.question.version}) và ẩn bản cũ!`
+            : "Đã cập nhật câu hỏi!"
+        );
+      } else {
+        await createQuestion({
+          topicId,
+          bank: qBank,
+          difficulty: qLevel,
+          contentBlocks,
+          options,
+          answerKey: { optionIds },
+          explanation: explanation.trim() || undefined,
+        });
+        notify(`Đã thêm câu hỏi vào kho ${qBank === "EXAM" ? "Đề thi" : "Luyện tập"}!`);
+      }
+      setBank(qBank);
+      setEditorOpen(false);
+      await loadAll();
+    } catch (err) {
+      setFormErr(err instanceof Error ? err.message : "Không thể lưu câu hỏi.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function toggleHidden(q: QuestionItem) {
+    try {
+      const nextVis = q.visibility === "HIDDEN" ? "VISIBLE" : "HIDDEN";
+      await setQuestionVisibility(q.id, nextVis);
+      notify(nextVis === "VISIBLE" ? "Đã mở hiển thị lại câu hỏi." : "Đã ẩn câu hỏi khỏi các đợt rút đề mới.");
+      await loadAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Không thể đổi trạng thái câu hỏi.");
+    }
+  }
+
+  async function handleDeleteQuestion(q: QuestionItem) {
+    if (q.usedInExam) {
+      notify("Câu hỏi đã từng dùng trong bài thi không được xóa hẳn — hãy dùng nút Ẩn.");
+      return;
+    }
+    try {
+      await deleteQuestion(q.id);
+      notify("Đã xóa câu hỏi khỏi ngân hàng đề.");
+      await loadAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Không thể xóa câu hỏi.");
+    }
+  }
+
+  const authorFilterOptions: DropdownOption<string>[] = useMemo(
+    () => [
+      { value: "ALL", label: "Tất cả tác giả", dotColor: "#c9b5ae" },
+      ...authors.map((a) => ({ value: a.id, label: a.displayName, dotColor: "#6ec6ea" })),
+    ],
+    [authors]
+  );
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  if (loading && !subject) {
+    return (
+      <div className={cardStyles.emptyState}>
+        <ChiiBear size={64} mood="study" />
+        <p style={{ margin: 0 }}>Đang tải câu hỏi...</p>
+      </div>
+    );
+  }
+
+  if (loadErr && !subject) {
+    return (
+      <div className={cardStyles.emptyState}>
+        <ChiiBear size={68} mood="worried" />
+        <p style={{ margin: 0, color: "#b93b4b" }}>{loadErr}</p>
+        <button type="button" className="cute-btn cute-btn-blue" onClick={() => void loadAll()}>
+          Thử lại
+        </button>
+      </div>
+    );
+  }
+
+  if (!subject || !chapterAndTopic) {
+    return (
+      <div className={cardStyles.emptyState}>
+        <ChiiBear size={76} mood="worried" />
+        <h2 style={{ margin: 0, color: "var(--ink)" }}>Không tìm thấy chủ đề này</h2>
+        <Link href="/teacher/subjects" className="cute-btn cute-btn-blue">
+          ← Quay lại Ngân hàng đề
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className={cardStyles.page}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <Link href={`/teacher/subjects/${subject.id}?bank=${bank}`} className="cute-btn cute-btn-soft">
+          ← {subject.name}
+        </Link>
+
+        <button type="button" className="cute-btn cute-btn-primary" onClick={openNewQuestion}>
+          + Thêm câu hỏi ({bank === "EXAM" ? "Đề thi" : "Luyện tập"})
+        </button>
+      </div>
+
+      <div>
+        <div style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--ink-muted)" }}>
+          {chapterAndTopic.chapter.name}
+        </div>
+        <h1 className={cardStyles.pageTitle} style={{ marginTop: 4 }}>
+          {chapterAndTopic.topic.name}
+        </h1>
+      </div>
+
+      <div className={cardStyles.detailTabs} role="tablist" aria-label="Kho câu hỏi chủ đề">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={bank === "EXAM"}
+          onClick={() => setBank("EXAM")}
+          className={`${cardStyles.detailTab} ${bank === "EXAM" ? cardStyles.detailTabActive : ""}`}
+        >
+          Đề thi (riêng tư)
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={bank === "PRACTICE"}
+          onClick={() => setBank("PRACTICE")}
+          className={`${cardStyles.detailTab} ${cardStyles.detailTabBlue} ${bank === "PRACTICE" ? cardStyles.detailTabActiveBlue : ""}`}
+        >
+          Luyện tập (công khai SV)
+        </button>
+      </div>
+
+      {toast && <div className={styles.alertSuccess}>{toast}</div>}
+
+      {editorOpen && (
+        <form onSubmit={handleSaveQuestion} className={`${styles.formCard} animate-pop`}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+            <h2 style={{ margin: 0, fontSize: "1.3rem", fontWeight: 900 }}>
+              {editingItem ? `Chỉnh sửa câu hỏi (v${editingItem.version})` : "Soạn câu hỏi mới"}
+            </h2>
+            <button type="button" className={cardStyles.closeBtn} onClick={() => setEditorOpen(false)}>
+              ✕
+            </button>
+          </div>
+
+          {editingItem?.usedInExam && (
+            <div className={styles.alertWarn}>
+              <span>Câu hỏi này đã từng dùng trong bài thi: khi lưu sẽ tự tạo phiên bản mới (v{editingItem.version + 1}) và ẩn bản cũ để không làm đổi đề đã thi.</span>
+            </div>
+          )}
+
+          <div className={styles.formGrid2}>
+            <label className={styles.field}>
+              <span className={styles.label}>Thuộc ngân hàng</span>
+              <select
+                className={styles.select}
+                value={qBank}
+                onChange={(e) => setQBank(e.target.value as QuestionBankKind)}
+              >
+                <option value="EXAM">Ngân hàng Đề thi (riêng tư)</option>
+                <option value="PRACTICE">Ngân hàng Luyện tập (công khai SV)</option>
+              </select>
+            </label>
+
+            <label className={styles.field}>
+              <span className={styles.label}>Mức độ khó</span>
+              <select
+                className={styles.select}
+                value={qLevel}
+                onChange={(e) => setQLevel(e.target.value as DifficultyLevel)}
+              >
+                <option value="EASY">Dễ</option>
+                <option value="MEDIUM">Trung bình</option>
+                <option value="HARD">Khó</option>
+              </select>
+            </label>
+          </div>
+
+          <label className={styles.field}>
+            <span className={styles.label}>Nội dung câu hỏi (1–2.000 ký tự)</span>
+            <textarea
+              className={styles.textarea}
+              value={qText}
+              onChange={(e) => setQText(e.target.value)}
+              placeholder="Nhập đề bài câu hỏi..."
+            />
+          </label>
+
+          <label className={styles.field}>
+            <span className={styles.label}>Đoạn code đính kèm (tùy chọn)</span>
+            <textarea
+              className={styles.textarea}
+              style={{ fontFamily: "ui-monospace, Consolas, monospace", minHeight: 74 }}
+              value={qCode}
+              onChange={(e) => setQCode(e.target.value)}
+              placeholder="ssize_t n = recv(fd, buf, sizeof(buf), 0);"
+            />
+          </label>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+              <span className={styles.label}>
+                Phương án lựa chọn (2–6 phương án · tích chọn tất cả đáp án đúng)
+              </span>
+              <span className="cute-badge" style={{ background: "var(--blue-soft)", color: "#165d84", borderColor: "#9fd4e8" }}>
+                {correctIndices.length > 1 ? "Câu nhiều đáp án" : "Câu một đáp án"}
+              </span>
+            </div>
+
+            <div className={styles.formGrid2}>
+              {optValues.map((val, idx) => {
+                const letter = LABELS[idx] ?? String(idx + 1);
+                const checked = correctIndices.includes(idx);
+                return (
+                  <div key={idx} className={styles.field}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <label className={styles.checkLabel} style={{ fontSize: "0.94rem" }}>
+                        <input
+                          type="checkbox"
+                          className={styles.checkbox}
+                          checked={checked}
+                          onChange={() => toggleCorrectIndex(idx)}
+                        />
+                        <span>
+                          Phương án {letter} {checked ? "(Đúng ✓)" : ""}
+                        </span>
+                      </label>
+                      {optValues.length > 2 && (
+                        <button
+                          type="button"
+                          className={`${styles.smallBtn} ${styles.smallBtnDanger}`}
+                          style={{ padding: "2px 10px", fontSize: "0.78rem" }}
+                          onClick={() => removeOptionAt(idx)}
+                        >
+                          Xóa
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      className={styles.input}
+                      value={val}
+                      onChange={(e) => {
+                        const next = [...optValues];
+                        next[idx] = e.target.value;
+                        setOptValues(next);
+                      }}
+                      placeholder={`Nội dung phương án ${letter}...`}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            {optValues.length < MAX_OPTIONS && (
+              <div>
+                <button
+                  type="button"
+                  className={`${styles.smallBtn} ${styles.smallBtnBlue}`}
+                  onClick={() => setOptValues((prev) => [...prev, ""])}
+                >
+                  + Thêm đáp án ({LABELS[optValues.length]})
+                </button>
+              </div>
+            )}
+          </div>
+
+          <label className={styles.field}>
+            <span className={styles.label}>Giải thích đáp án (tối đa 2.000 ký tự)</span>
+            <input
+              className={styles.input}
+              value={explanation}
+              onChange={(e) => setExplanation(e.target.value)}
+              placeholder="Giải thích ngắn gọn vì sao chọn đáp án này..."
+            />
+          </label>
+
+          {formErr && (
+            <div className={styles.alertWarn} role="alert">
+              <span>{formErr}</span>
+            </div>
+          )}
+
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+            <button type="button" className="cute-btn cute-btn-soft" onClick={() => setEditorOpen(false)} disabled={submitting}>
+              Hủy
+            </button>
+            <button type="submit" className="cute-btn cute-btn-primary" disabled={submitting}>
+              {submitting ? "Đang lưu..." : editingItem ? "Lưu cập nhật" : "Thêm vào ngân hàng đề"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className={cardStyles.contentLayout}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+            <span style={{ fontWeight: 800, color: "var(--ink)" }}>
+              Tổng: {total} câu khớp bộ lọc
+            </span>
+            {total > pageSize && (
+              <span style={{ fontSize: "0.9rem", fontWeight: 700, color: "var(--ink-muted)" }}>
+                Trang {page} / {totalPages}
+              </span>
+            )}
+          </div>
+
+          {loading ? (
+            <div className={cardStyles.emptyState}>
+              <ChiiBear size={58} mood="study" />
+              <p style={{ margin: 0 }}>Đang tải câu hỏi...</p>
+            </div>
+          ) : items.length === 0 ? (
+            <div className={cardStyles.emptyState}>
+              <ChiiBear size={68} mood="sleepy" />
+              <p style={{ margin: 0 }}>
+                Không có câu hỏi nào trong kho <strong>{bank === "EXAM" ? "Đề thi" : "Luyện tập"}</strong> khớp bộ lọc.
+              </p>
+            </div>
+          ) : (
+            items.map((q, idx) => {
+              const rightSet = new Set(q.answerKey.optionIds);
+              return (
+                <article
+                  key={q.id}
+                  className={`${styles.qItemCard} ${q.visibility === "HIDDEN" ? styles.qItemHidden : ""} animate-pop`}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <span className="cute-badge" style={{ background: "var(--bg-cream)", borderColor: "var(--border-strong)", color: "var(--ink)" }}>
+                        #{(page - 1) * pageSize + idx + 1} · v{q.version}
+                      </span>
+                      <span
+                        className="cute-badge"
+                        style={{
+                          background:
+                            q.difficulty === "EASY"
+                              ? "var(--mint-soft)"
+                              : q.difficulty === "MEDIUM"
+                                ? "var(--yellow-soft)"
+                                : "var(--danger-soft)",
+                          color:
+                            q.difficulty === "EASY"
+                              ? "#1d7a52"
+                              : q.difficulty === "MEDIUM"
+                                ? "#7c5905"
+                                : "#b93b4b",
+                          borderColor:
+                            q.difficulty === "EASY"
+                              ? "#9ee2c2"
+                              : q.difficulty === "MEDIUM"
+                                ? "#f0be38"
+                                : "#f4b6be",
+                        }}
+                      >
+                        {LEVEL_LABELS[q.difficulty]}
+                      </span>
+                      {q.questionType === "MULTIPLE_CHOICE" && (
+                        <span className="cute-badge" style={{ background: "var(--blue-soft)", color: "#165d84", borderColor: "#9fd4e8" }}>
+                          Nhiều đáp án
+                        </span>
+                      )}
+                      {q.usedInExam && (
+                        <span className="cute-badge" style={{ background: "var(--lavender-soft)", color: "#5e3ca8", borderColor: "#d4c2f7" }}>
+                          Đã dùng thi
+                        </span>
+                      )}
+                      {q.visibility === "HIDDEN" && (
+                        <span className="cute-badge" style={{ background: "#eee6e2", color: "#5c4b45", borderColor: "#d2c3bc" }}>
+                          Đã ẩn
+                        </span>
+                      )}
+                      <span style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--ink-muted)" }}>
+                        Tác giả: {q.authorName}
+                      </span>
+                    </div>
+
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button type="button" className={`${styles.smallBtn} ${styles.smallBtnBlue}`} onClick={() => openEditQuestion(q)}>
+                        Sửa
+                      </button>
+                      <button type="button" className={styles.smallBtn} onClick={() => void toggleHidden(q)}>
+                        {q.visibility === "HIDDEN" ? "Hiện lại" : "Ẩn"}
+                      </button>
+                      <button
+                        type="button"
+                        className={`${styles.smallBtn} ${styles.smallBtnDanger}`}
+                        onClick={() => void handleDeleteQuestion(q)}
+                      >
+                        Xóa
+                      </button>
+                    </div>
+                  </div>
+
+                  {q.contentBlocks.map((b, bi) =>
+                    b.type === "code" ? (
+                      <pre key={bi} className={examStyles.codeBlock}>
+                        <code>{b.value}</code>
+                      </pre>
+                    ) : b.type === "image" ? (
+                      <img key={bi} src={b.url} alt={b.alt} style={{ maxWidth: "100%", borderRadius: 12 }} />
+                    ) : (
+                      <p key={bi} style={{ margin: 0, fontSize: "1.08rem", fontWeight: 700, lineHeight: 1.5 }}>
+                        {b.value}
+                      </p>
+                    )
+                  )}
+
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 8 }}>
+                    {q.options.map((o) => {
+                      const isRight = rightSet.has(o.id);
+                      return (
+                        <div
+                          key={o.id}
+                          style={{
+                            padding: "10px 14px",
+                            borderRadius: 14,
+                            border: `2px solid ${isRight ? "#74d3a7" : "var(--border)"}`,
+                            background: isRight ? "var(--mint-soft)" : "var(--bg-cream)",
+                            fontWeight: isRight ? 800 : 600,
+                            fontSize: "0.95rem",
+                          }}
+                        >
+                          <strong>{o.label}.</strong>{" "}
+                          {o.content.map((c) => (c.type === "image" ? c.alt : c.value)).join(" ")}
+                          {isRight && " ✓"}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {q.explanation && (
+                    <div className={examStyles.explainBox}>💡 Giải thích: {q.explanation}</div>
+                  )}
+                </article>
+              );
+            })
+          )}
+
+          {totalPages > 1 && (
+            <div style={{ display: "flex", justifyContent: "center", gap: 10, paddingTop: 8 }}>
+              <button
+                type="button"
+                className="cute-btn cute-btn-soft"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                ← Trang trước
+              </button>
+              <span style={{ display: "inline-flex", alignItems: "center", fontWeight: 800 }}>
+                {page} / {totalPages}
+              </span>
+              <button
+                type="button"
+                className="cute-btn cute-btn-soft"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Trang sau →
+              </button>
+            </div>
+          )}
+        </div>
+
+        <aside className={cardStyles.filterSidebar} aria-label="Bộ lọc câu hỏi">
+          <h2 className={cardStyles.sidebarHeading}>Bộ lọc</h2>
+
+          <div className={cardStyles.sidebarField}>
+            <label htmlFor="q-keyword" className={cardStyles.sidebarLabel}>
+              Từ khóa nội dung
+            </label>
+            <div className={cardStyles.searchWrap}>
+              <span className={cardStyles.searchIcon} aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+              </span>
+              <input
+                id="q-keyword"
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm nội dung..."
+                className={cardStyles.searchInput}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className={cardStyles.searchClear}
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Xóa từ khóa"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className={cardStyles.sidebarField}>
+            <span className={cardStyles.sidebarLabel}>Mức độ khó</span>
+            <Dropdown
+              value={levelFilter}
+              options={LEVEL_FILTER_OPTIONS}
+              onChange={setLevelFilter}
+              ariaLabel="Lọc theo mức độ khó"
+            />
+          </div>
+
+          <div className={cardStyles.sidebarField}>
+            <span className={cardStyles.sidebarLabel}>Tác giả</span>
+            <Dropdown
+              value={authorFilter}
+              options={authorFilterOptions}
+              onChange={setAuthorFilter}
+              ariaLabel="Lọc theo tác giả"
+            />
+          </div>
+
+          <div className={cardStyles.sidebarField}>
+            <span className={cardStyles.sidebarLabel}>Trạng thái</span>
+            <Dropdown
+              value={visibilityFilter}
+              options={VISIBILITY_FILTER_OPTIONS}
+              onChange={setVisibilityFilter}
+              ariaLabel="Lọc theo trạng thái"
+            />
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
