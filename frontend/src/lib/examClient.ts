@@ -15,7 +15,6 @@ export type AuthUser = {
 };
 
 export type AuthSession = {
-  token: string;
   mustChangePassword: boolean;
   user: AuthUser;
 };

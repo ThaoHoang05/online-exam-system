@@ -14,7 +14,6 @@ import {
 import styles from "./profile.module.css";
 
 type LoginResponse = {
-  token: string;
   mustChangePassword: boolean;
   user: AuthUser;
 };
@@ -73,7 +72,6 @@ export function AuthView({ mode }: { mode: "login" | "register" }) {
       }
 
       setAuthSession({
-        token: res.data.token,
         mustChangePassword: res.data.mustChangePassword,
         user: res.data.user,
       });

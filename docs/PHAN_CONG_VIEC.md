@@ -52,7 +52,7 @@ Mỗi việc được giao cho người đã viết phần code đó, đối chi
 - [ ] **N11.** Ghi trạng thái `JOINED` khi thí sinh mở phòng, để biết ai đã có mặt (CV-23).
 - [ ] **N12.** Đóng khẩn cấp phải bắt buộc có lý do ở server, không chỉ ở giao diện (CV-32).
 - [x] **N13.** Mỗi app chỉ còn 1 kết nối tới gateway: đã bỏ bộ kết nối cũ trong [main.cjs](../frontend/electron/main.cjs); `GatewayClient` phát `CONNECTION_UP` và `CONNECTION_DOWN` (CV-16). Thảo làm thay.
-- [ ] **N14.** Không trả token đăng nhập ra giao diện, chỉ giữ ở main process. Làm cùng H5 (CV-16).
+- [x] **N14.** Không trả token đăng nhập ra giao diện, chỉ giữ ở main process. Làm cùng H5 (CV-16).
 - [ ] **N15.** Gỡ file sao lưu trong `database/backups/` khỏi git và thêm thư mục này vào `.gitignore`. File có mật khẩu đã băm và vẫn còn trong lịch sử git, nên hãy đổi các mật khẩu đó nếu còn dùng.
 - [ ] **N16.** Viết test cho phòng thi và làm bài. Hiện chưa có test nào; nên bắt đầu từ N1 → N4.
 
@@ -78,13 +78,13 @@ Mỗi việc được giao cho người đã viết phần code đó, đối chi
 
 - [x] **H3.** Hiện lỗi bằng tiếng Việt trong [examClient.ts](../frontend/src/lib/examClient.ts): server gửi `INVALID_CREDENTIALS`, giao diện lại chờ `BAD_CREDENTIALS`. Bổ sung `SERVICE_UNAVAILABLE` và các mã lỗi mới của phòng thi (CV-17).
 - [x] **H4.** Bỏ trang `/register` và liên kết tới nó ở màn đăng nhập, vì tài khoản do admin cấp (CV-17).
-- [ ] **H5.** Không lưu token vào `sessionStorage`. Làm cùng N14 (CV-17).
+- [x] **H5.** Không lưu token vào `sessionStorage`. Làm cùng N14 (CV-17).
 - [x] **H6.** Bỏ nút "Bắt đầu ca thi": nút gửi lệnh `START` mà server không có, phòng tự mở theo lịch (CV-32).
 - [x] **H7.** Đồng hồ thi lấy giờ server qua `getServerTime`. Lệnh PING hiện tại bị `main.cjs` chặn (CV-27).
 - [x] **H8.** Hỏi lại trước khi đăng xuất lúc đang thi (CV-27).
 - [ ] **H9.** Lưu danh sách mật khẩu ra file sau khi nhập thí sinh từ CSV (CV-19).
-- [ ] **H10.** Thêm lọc log theo người dùng (CV-34).
-- [ ] **H11.** Gỡ `gateway/test/__pycache__` khỏi git và thêm vào `.gitignore`.
+- [x] **H10.** Thêm lọc log theo người dùng (CV-34).
+- [x] **H11.** Gỡ `gateway/test/__pycache__` khỏi git và thêm vào `.gitignore`.
 
 ### Tính năng còn thiếu
 
