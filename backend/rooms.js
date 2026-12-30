@@ -355,6 +355,10 @@ function validateCreatePayload(body) {
   const start = parseDate(body.scheduledStartAt, 'scheduledStartAt');
   const close = parseDate(body.scheduledCloseAt, 'scheduledCloseAt');
 
+  if (start.getTime() <= Date.now()) {
+    throw new RequestError('BAD_REQUEST', { field: 'scheduledStartAt' });
+  }
+
   if (close <= start) throw new RequestError('BAD_REQUEST', { field: 'scheduledCloseAt' });
 
   if (!Number.isInteger(body.durationSeconds)
@@ -684,6 +688,10 @@ async function updateRoomConfig(ctx, body) {
   const start = parseDate(body.scheduledStartAt, 'scheduledStartAt');
   const close = parseDate(body.scheduledCloseAt, 'scheduledCloseAt');
 
+  if (start.getTime() <= Date.now()) {
+    throw new RequestError('BAD_REQUEST', { field: 'scheduledStartAt' });
+  }
+
   if (close <= start) {
     throw new RequestError('BAD_REQUEST', { field: 'scheduledCloseAt' });
   }
@@ -792,16 +800,7 @@ async function updateRoomConfig(ctx, body) {
 
     await tx.query(
       `UPDATE exam_rooms
-       SET title = CASE
-             WHEN batch_id IS NULL THEN $2
-             ELSE regexp_replace(title, ' \\([0-9]+/[0-9]+\\)$', '')
-                  || ' (' || batch_index || '/'
-                  || (
-                    SELECT count(*)
-                    FROM exam_rooms x
-                    WHERE x.batch_id = exam_rooms.batch_id
-                  ) || ')'
-           END,
+       SET title = $2,
            scheduled_start_at = $3,
            scheduled_close_at = $4,
            duration_seconds = $5,
@@ -1542,6 +1541,13 @@ async function changeRoomStatus(ctx, body) {
 
   if (reason.length > 500) {
     throw new RequestError('BAD_REQUEST', { field: 'reason' });
+  }
+
+  if (action === 'CLOSE' && !reason) {
+    throw new RequestError('BAD_REQUEST', {
+      field: 'reason',
+      reason: 'REQUIRED_FOR_EMERGENCY_CLOSE',
+    });
   }
 
   const result = await ctx.transaction(async (tx) => {
