@@ -188,7 +188,7 @@ async function autoSubmitExpiredAttempts(pool, log = console.log) {
       {
         entityType: 'attempt',
         entityId: result.attemptId,
-        result: 'success',
+        result: 'SUCCESS',
         details: {
           source: 'auto_submit',
           answeredCount: result.answered_count,
