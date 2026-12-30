@@ -4,6 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { MSG } = require('../frame');
 const { setup, skip, expectError, sleep } = require('./harness');
+const { openResult } = require('../result-crypto');
+const { encryptResults } = require('../scripts/encrypt-results');
 
 test('vong doi phong thi', { skip }, async (t) => {
   const { db, one, addUser, connect, expectLogin, readLogs } = await setup(t);
@@ -132,8 +134,8 @@ test('vong doi phong thi', { skip }, async (t) => {
     assert.equal(await status(id), 'PAUSED', 'chua toi gio thi khong duoc dong');
     await db.query("UPDATE exam_rooms SET scheduled_start_at = now() - interval '1 hour', scheduled_close_at = now() WHERE id = $1", [id]);
     await until(async () => await status(id) === 'FINISHED', 'phong khong tu dong');
-    const { rows } = await db.query('SELECT status, score::float FROM attempts WHERE room_id = $1 ORDER BY score', [id]);
-    assert.deepEqual(rows, [{ status: 'AUTO_SUBMITTED', score: 0 }, { status: 'AUTO_SUBMITTED', score: 10 }]);
+    const { rows } = await db.query('SELECT * FROM attempts WHERE room_id = $1', [id]);
+    assert.deepEqual(rows.map((r) => [r.status, openResult(r.id, r).score]).sort(), [['AUTO_SUBMITTED', 0], ['AUTO_SUBMITTED', 10]]);
     assert.equal((await one('SELECT count(*)::int n FROM room_pause_history WHERE room_id = $1 AND resumed_at IS NULL', [id])).n, 0);
     await until(async () => (await one("SELECT count(*)::int n FROM audit_logs WHERE action = 'room.finish' AND entity_id::text = $1 AND details->>'source' = 'scheduler'", [id])).n === 1, 'thieu audit');
   });
@@ -152,5 +154,63 @@ test('vong doi phong thi', { skip }, async (t) => {
       }
     }
     assert.doesNotMatch(readLogs(), /deadlock/);
+  });
+
+  await t.test('ket qua thi: CSDL va log khong co diem luu ro; chi chinh thi sinh, chu phong va admin xem duoc', async () => {
+    await addUser('gv2', { role: 'TEACHER' });
+    await addUser('sep', { role: 'ADMIN' });
+    for (const name of ['gv2', 'sep']) { conns[name] = await connect(); expectLogin(await conns[name].login(name)); }
+    const id = await running(['S1', 'S2']);
+    const { attemptId } = (await ok('s1', MSG.ATTEMPT_START, { roomId: id })).attempt;
+    await ok('s1', MSG.ATTEMPT_SAVE_ANSWER, { attemptId, questionId, answerValue: { optionIds: ['o1'] }, seq: 1 });
+    const mine = { correctCount: 1, score: 10, passed: true };
+    const pick = ({ correctCount, score, passed }) => ({ correctCount, score, passed });
+    for (let k = 0; k < 2; k++) assert.deepEqual(pick((await ok('s1', MSG.ATTEMPT_SUBMIT, { attemptId })).attempt), mine);   // nộp lại: cùng kết quả
+    await act(id, 'FINISH');
+
+    const sealed = () => db.query('SELECT * FROM attempts WHERE room_id = $1', [id]).then((r) => r.rows);
+    const allSealed = async () => { for (const r of await sealed()) assert.deepEqual([r.correct_count, r.score, r.passed, r.result_enc.length], [null, null, null, 96]); };
+    await allSealed();
+    const plainLogs = async () => (await one("SELECT count(*)::int n FROM audit_logs WHERE details ?| '{score,passed,correctCount}'::text[]")).n;
+    assert.equal(await plainLogs(), 0);
+
+    const viewers = async () => {
+      for (const who of ['s1', 'gv', 'sep']) {
+        assert.deepEqual(pick((await ok(who, MSG.ATTEMPT_RESULT, { attemptId })).result), mine, who);
+        const { participants } = (await ok(who, MSG.ROOM_DETAIL, { roomId: id })).room;
+        assert.deepEqual(pick(participants.find((p) => p.userId === ids.s1).submission), mine, who);
+        assert.equal(participants.length, who === 's1' ? 1 : 2, 'thi sinh chi thay chinh minh');
+      }
+      assert.equal((await state('s1', id)).score, 10);
+      for (const who of ['gv', 'sep']) {
+        const { kpi } = await ok(who, MSG.STATS_ROOM, { roomId: id });
+        assert.deepEqual([kpi.avgScore, kpi.maxScore, kpi.passCount], [5, 10, 1]);
+      }
+      const { exam } = await ok('s1', MSG.STATS_STUDENT, {});
+      const item = exam.timeline.find((e) => e.attemptId === attemptId);
+      assert.deepEqual([item.score, item.passed, item.correctCount], [10, true, 1]);
+    };
+    await viewers();
+    const { avgExamScore } = (await ok('sep', MSG.STATS_ROOM, {})).overview;
+    assert.ok(avgExamScore > 0 && avgExamScore < 10);
+    for (const who of ['s2', 'gv2']) expectError(await conns[who].request(MSG.ATTEMPT_RESULT, { attemptId }), 'FORBIDDEN');
+    for (const type of [MSG.ROOM_DETAIL, MSG.STATS_ROOM]) expectError(await conns.gv2.request(type, { roomId: id }), 'FORBIDDEN');
+
+    // Dữ liệu cũ lưu rõ: vẫn xem được, chạy script thì được mã hóa, chạy lại không đổi gì
+    await db.query(`UPDATE attempts SET result_enc = NULL, result_iv = NULL, result_tag = NULL,
+      correct_count = (id = $2)::int, score = CASE WHEN id = $2 THEN 10 ELSE 0 END, passed = (id = $2) WHERE room_id = $1`, [id, attemptId]);
+    await db.query(`UPDATE audit_logs SET details = details || '{"score":10}' WHERE action = 'exam.submit'`);
+    await viewers();
+    assert.deepEqual(await encryptResults(db), { results: 2, logs: 1 });
+    assert.deepEqual(await encryptResults(db), { results: 0, logs: 0 });
+    await allSealed();
+    assert.equal(await plainLogs(), 0);
+    await viewers();
+
+    // Chép bản mã của người điểm cao sang bài khác: không mở được, không ra điểm giả
+    await db.query(`UPDATE attempts a SET result_enc = b.result_enc, result_iv = b.result_iv, result_tag = b.result_tag
+      FROM attempts b WHERE b.id = $2 AND a.room_id = $1 AND a.id <> $2`, [id, attemptId]);
+    const other = (await sealed()).find((r) => r.id !== attemptId).id;
+    expectError(await conns.gv.request(MSG.ATTEMPT_RESULT, { attemptId: other }), 'RESULT_UNREADABLE');
   });
 });

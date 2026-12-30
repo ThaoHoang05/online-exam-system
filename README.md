@@ -45,6 +45,8 @@ cp backend/.env.example .env          # mở .env, đặt connection string và 
 (cd gateway && make)
 ```
 
+Đặt `RESULT_KEY` (khóa mã hóa điểm thi) bằng kết quả của `openssl rand -hex 32`. Thiếu khóa thì backend không chạy. Cả nhóm dùng chung một CSDL phải dùng **cùng một khóa**, và phải giữ bản sao: mất khóa là không đọc lại được điểm.
+
 Nếu dùng PostgreSQL local/Docker, `POSTGRES_PASSWORD` phải giống mật khẩu trong `DATABASE_URL`. Nếu dùng Supabase, thay `DATABASE_URL` bằng URI **Session pooler** ở Supabase Dashboard → **Connect**; xem [hướng dẫn cơ sở dữ liệu](database/README.md#dùng-supabase).
 
 **2. Tạo cơ sở dữ liệu** (một lần)

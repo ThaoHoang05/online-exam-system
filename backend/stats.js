@@ -14,6 +14,7 @@
 const { MSG } = require('./frame');
 const { RequestError } = require('./errors');
 const { register } = require('./auth/registry');
+const { openResult } = require('./result-crypto');
 const { assertUuid, assertRoomOwner } = require('./auth/scope');
 
 function round2(n) {
@@ -119,10 +120,10 @@ function computeTopicAccuracy(attempts, answersMap, topicMetaMap) {
 async function getStudentStats(ctx) {
   const userId = ctx.user.id;
 
-  const [{ rows: examRows }, { rows: practiceRows }] = await Promise.all([
+  const [{ rows: sealedRows }, { rows: practiceRows }] = await Promise.all([
     ctx.db.query(
       `SELECT a.id, a.room_id, a.status, a.submitted_at, a.score, a.passed,
-              a.answered_count, a.correct_count, a.total_count,
+              a.answered_count, a.correct_count, a.total_count, a.result_enc, a.result_iv, a.result_tag,
               a.paper_questions, a.grading_keys,
               r.room_code, r.title AS room_title, r.subject_id,
               COALESCE(sb.name, 'Khác') AS subject_name
@@ -158,6 +159,7 @@ async function getStudentStats(ctx) {
     ),
   ]);
 
+  const examRows = sealedRows.map((r) => ({ ...r, ...openResult(r.id, r) }));
   const allAttempts = [...examRows, ...practiceRows];
   const allAttemptIds = allAttempts.map((a) => a.id);
   const allTopicIds = [];
@@ -207,7 +209,7 @@ async function getStudentStats(ctx) {
         submittedAt: r.submitted_at,
         score: round2(r.score ?? 0),
         passed: Boolean(r.passed),
-        correctCount: Number(r.correct_count ?? 0),
+        correctCount: r.correctCount ?? 0,
         totalCount: Number(r.total_count ?? 0),
       })),
       topicAccuracy: computeTopicAccuracy(examRows, answersMap, topicMetaMap),
@@ -236,18 +238,20 @@ async function getSystemOverview(db) {
     { rows: userCounts },
     { rows: questionCounts },
     { rows: roomCounts },
-    { rows: [attemptAgg] },
+    { rows: submitted },
   ] = await Promise.all([
     db.query(`SELECT role, count(*)::int AS cnt FROM users GROUP BY role`),
     db.query(`SELECT bank, count(*)::int AS cnt FROM questions WHERE visibility = 'VISIBLE' GROUP BY bank`),
     db.query(`SELECT status, count(*)::int AS cnt FROM exam_rooms GROUP BY status`),
     db.query(
-      `SELECT count(*)::int AS total_submitted,
-              COALESCE(AVG(score), 0)::float8 AS avg_score
+      `SELECT id, score, correct_count, passed, result_enc, result_iv, result_tag
        FROM attempts
        WHERE kind = 'EXAM' AND status IN ('SUBMITTED', 'AUTO_SUBMITTED')`,
     ),
   ]);
+
+  // shortcut: điểm đã mã hóa nên không dùng AVG của SQL được, phải giải mã mọi bài; quá vài chục nghìn bài thì lưu sẵn tổng
+  const scores = submitted.map((a) => openResult(a.id, a).score).filter((s) => s !== null);
 
   const byRole = { ADMIN: 0, TEACHER: 0, STUDENT: 0 };
   for (const r of userCounts) byRole[r.role] = r.cnt;
@@ -262,8 +266,8 @@ async function getSystemOverview(db) {
     usersByRole: byRole,
     questionsByBank: byBank,
     roomsByStatus: byRoomStatus,
-    totalSubmittedExamAttempts: attemptAgg.total_submitted,
-    avgExamScore: round2(attemptAgg.avg_score),
+    totalSubmittedExamAttempts: submitted.length,
+    avgExamScore: scores.length ? round2(scores.reduce((s, x) => s + x, 0) / scores.length) : 0,
   };
 }
 
@@ -280,7 +284,7 @@ async function getRoomStats(ctx, body) {
   // Chỉ chủ phòng (ownRoom) hoặc ADMIN (all) mới xem được thống kê phòng.
   await assertRoomOwner(ctx, roomId);
 
-  const [{ rows: [roomInfo] }, { rows: attemptRows }] = await Promise.all([
+  const [{ rows: [roomInfo] }, { rows: sealedRows }] = await Promise.all([
     ctx.db.query(
       `SELECT r.id, r.room_code, r.title, r.status,
               (SELECT count(*)::int FROM room_participants rp WHERE rp.room_id = r.id AND rp.status <> 'KICKED') AS participant_count
@@ -289,7 +293,7 @@ async function getRoomStats(ctx, body) {
       [roomId],
     ),
     ctx.db.query(
-      `SELECT a.id, a.score, a.passed, a.paper_questions, a.grading_keys
+      `SELECT a.id, a.score, a.correct_count, a.passed, a.result_enc, a.result_iv, a.result_tag, a.paper_questions, a.grading_keys
        FROM attempts a
        WHERE a.kind = 'EXAM'
          AND a.room_id = $1
@@ -300,6 +304,7 @@ async function getRoomStats(ctx, body) {
 
   if (!roomInfo) throw new RequestError('NOT_FOUND');
 
+  const attemptRows = sealedRows.map((a) => ({ ...a, ...openResult(a.id, a) }));
   const scores = attemptRows.map((a) => Number(a.score ?? 0));
   const passCount = attemptRows.filter((a) => a.passed === true).length;
 

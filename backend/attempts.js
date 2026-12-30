@@ -5,6 +5,7 @@ const { RequestError } = require('./errors');
 const { register } = require('./auth/registry');
 const { assertUuid } = require('./auth/scope');
 const { audit } = require('./audit');
+const { sealResult, openResult } = require('./result-crypto');
 
 function badRequest() {
   throw new RequestError('BAD_REQUEST');
@@ -231,11 +232,8 @@ async function getAttemptState(ctx, payload) {
     conflict('ATTEMPT_NOT_STARTED');
   }
 
-  const extra = {
-    submittedAt: toMillis(attempt.submitted_at),
-    score: attempt.score == null ? null : Number(attempt.score),
-    passed: attempt.passed,
-  };
+  const { score, passed } = openResult(attempt.id, attempt);
+  const extra = { submittedAt: toMillis(attempt.submitted_at), score, passed };
 
   // Chỉ trả đề khi bài chưa nộp hoặc phòng cho phép xem lại.
   if (
@@ -463,10 +461,8 @@ async function submitAttempt(ctx, payload) {
         alreadySubmitted: true,
         attemptId: attempt.id,
         status: attempt.status,
-        score: attempt.score == null ? null : Number(attempt.score),
-        passed: attempt.passed,
+        ...openResult(attempt.id, attempt),
         answeredCount: attempt.answered_count,
-        correctCount: attempt.correct_count,
         totalCount: attempt.total_count,
       };
     }
@@ -555,22 +551,20 @@ async function submitAttempt(ctx, payload) {
        SET status = 'SUBMITTED',
            submitted_at = now(),
            answered_count = $2,
-           correct_count = $3,
-           total_count = $4,
-           score = $5,
-           passed = $6,
+           total_count = $3,
+           result_enc = $4,
+           result_iv = $5,
+           result_tag = $6,
+           key_version = $7,
            remaining_seconds = 0,
            last_timer_updated_at = now()
        WHERE id = $1
-       RETURNING id, status, score, passed,
-                 answered_count, correct_count, total_count, submitted_at`,
+       RETURNING id, status, answered_count, total_count, submitted_at`,
       [
         attemptId,
         answeredCount,
-        correctCount,
         paper.length,
-        score,
-        passed,
+        ...sealResult(attemptId, { correctCount, score, passed }),
       ]
     );
 
@@ -607,7 +601,9 @@ async function submitAttempt(ctx, payload) {
 
     return {
       ...updated.rows[0],
-      score: Number(updated.rows[0].score),
+      correctCount,
+      score,
+      passed,
       submittedAt: toMillis(updated.rows[0].submitted_at),
       roomFinished: completion.rowCount > 0,
     };
@@ -620,10 +616,7 @@ async function submitAttempt(ctx, payload) {
       result: 'SUCCESS',
       details: {
         answeredCount: result.answered_count,
-        correctCount: result.correct_count,
         totalCount: result.total_count,
-        score: result.score,
-        passed: result.passed,
       },
     });
   }
@@ -635,7 +628,7 @@ async function submitAttempt(ctx, payload) {
       score: result.score,
       passed: result.passed,
       answeredCount: result.answered_count ?? result.answeredCount,
-      correctCount: result.correct_count ?? result.correctCount,
+      correctCount: result.correctCount,
       totalCount: result.total_count ?? result.totalCount,
       submittedAt: result.submittedAt ?? null,
       alreadySubmitted: Boolean(result.alreadySubmitted),
@@ -659,6 +652,9 @@ async function getAttemptResult(ctx, payload) {
        a.total_count,
        a.score,
        a.passed,
+       a.result_enc,
+       a.result_iv,
+       a.result_tag,
        a.paper_questions,
        r.owner_id,
        r.allow_review,
@@ -693,10 +689,8 @@ async function getAttemptResult(ctx, payload) {
     status: row.status,
     submittedAt: toMillis(row.submitted_at),
     answeredCount: row.answered_count,
-    correctCount: row.correct_count,
     totalCount: row.total_count,
-    score: row.score == null ? null : Number(row.score),
-    passed: row.passed,
+    ...openResult(row.id, row),
   };
 
   // Chỉ trả nội dung đề khi phòng cho phép xem lại.
