@@ -617,7 +617,7 @@ async function submitAttempt(ctx, payload) {
     await audit(ctx, 'exam.submit', {
       entityType: 'attempt',
       entityId: attemptId,
-      result: 'success',
+      result: 'SUCCESS',
       details: {
         answeredCount: result.answered_count,
         correctCount: result.correct_count,

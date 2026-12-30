@@ -5,3 +5,6 @@ CLAUDE.md
 node_modules/
 __pycache__/
 *.pyc
+
+# Database backup files
+database/backups/
