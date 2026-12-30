@@ -740,6 +740,27 @@ async function updateRoomConfig(ctx, body) {
 
     const roomIds = batchRooms.map((room) => room.id);
 
+    const { rows: [matrixState] } = await tx.query(
+      `SELECT
+         EXISTS (
+           SELECT 1
+           FROM public.exam_rooms
+           WHERE id = ANY($1::uuid[])
+             AND matrix_config IS DISTINCT FROM $2::jsonb
+         ) AS changed,
+         EXISTS (
+           SELECT 1
+           FROM public.attempts
+           WHERE room_id = ANY($1::uuid[])
+             AND kind = 'EXAM'
+         ) AS has_attempts`,
+      [roomIds, JSON.stringify(body.matrixConfig)],
+    );
+
+    if (matrixState.changed && matrixState.has_attempts) {
+      throw new RequestError('MATRIX_ALREADY_DRAWN');
+    }
+
     const { rows: counts } = await tx.query(
       `SELECT room_id, count(*)::int AS participant_count
        FROM room_participants
@@ -1328,12 +1349,24 @@ async function removeRosterStudent(ctx, body) {
       throw new RequestError('PARTICIPANT_NOT_FOUND');
     }
 
-    await tx.query(
-      `UPDATE room_participants
-       SET status = 'KICKED'
-       WHERE id = $1`,
-      [participant.id],
-    );
+  await tx.query(
+  `UPDATE public.attempts
+   SET status = 'CANCELLED',
+       remaining_seconds = 0,
+       last_timer_updated_at = now()
+   WHERE room_id = $1
+     AND user_id = $2
+     AND kind = 'EXAM'
+     AND status = 'READY'`,
+  [body.roomId, body.userId],
+);
+
+  await tx.query(
+  `UPDATE room_participants
+   SET status = 'KICKED'
+   WHERE id = $1`,
+  [participant.id],
+);
   });
 
   await audit(ctx, 'room.roster_remove', {
@@ -1720,7 +1753,7 @@ async function changeRoomStatus(ctx, body) {
     status: result.status,
   });
 
-  return { room: result };
+  return getRoomDetail(ctx, { roomId: result.roomId });
 }
 
 register(MSG.ROOM_STATUS_CHANGE, {

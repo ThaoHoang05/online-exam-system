@@ -119,6 +119,23 @@ async function getStudentAttempt(tx, roomId, userId, { lock = false } = {}) {
   return result.rows[0] ?? null;
 }
 
+async function getSavedAnswers(db, attemptId) {
+  const { rows } = await db.query(
+    `SELECT question_id, answer_value, flagged, last_seq
+     FROM public.attempt_answers
+     WHERE attempt_id = $1
+     ORDER BY question_id`,
+    [attemptId],
+  );
+
+  return rows.map((row) => ({
+    questionId: row.question_id,
+    answerValue: row.answer_value,
+    flagged: Boolean(row.flagged),
+    seq: Number(row.last_seq),
+  }));
+}
+
 async function startAttempt(ctx, payload) {
   const roomId = payload?.roomId;
   assertUuid(roomId);
@@ -184,9 +201,12 @@ async function startAttempt(ctx, payload) {
     };
   });
 
+  const savedAnswers = await getSavedAnswers(ctx.db, result.id);
+
   return {
     attempt: formatAttempt(result, {
       paperQuestions: result.paper_questions,
+      savedAnswers,
     }),
   };
 }
@@ -224,6 +244,8 @@ async function getAttemptState(ctx, payload) {
   ) {
     extra.paperQuestions = attempt.paper_questions;
   }
+
+  extra.savedAnswers = await getSavedAnswers(ctx.db, attempt.id);
 
   return {
     attempt: formatAttempt(attempt, extra),
@@ -544,10 +566,42 @@ async function submitAttempt(ctx, payload) {
       ]
     );
 
+    const completion = await tx.query(
+      `UPDATE public.exam_rooms r
+       SET status = 'FINISHED',
+           finished_at = now(),
+           updated_at = now()
+       WHERE r.id = $1
+         AND r.status = 'RUNNING'
+         AND EXISTS (
+           SELECT 1
+           FROM public.room_participants rp
+           WHERE rp.room_id = r.id
+             AND rp.status <> 'KICKED'
+         )
+         AND NOT EXISTS (
+           SELECT 1
+           FROM public.room_participants rp
+           LEFT JOIN public.attempts a
+             ON a.room_id = rp.room_id
+            AND a.user_id = rp.user_id
+            AND a.kind = 'EXAM'
+           WHERE rp.room_id = r.id
+             AND rp.status <> 'KICKED'
+             AND (
+               a.id IS NULL
+               OR a.status NOT IN ('SUBMITTED', 'AUTO_SUBMITTED')
+             )
+         )
+       RETURNING r.id`,
+      [attempt.room_id],
+    );
+
     return {
       ...updated.rows[0],
       score: Number(updated.rows[0].score),
       submittedAt: toMillis(updated.rows[0].submitted_at),
+      roomFinished: completion.rowCount > 0,
     };
   });
 

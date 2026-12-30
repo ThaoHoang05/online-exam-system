@@ -135,10 +135,47 @@ async function autoSubmitExpiredAttempts(pool, log = console.log) {
       if (rows[0]) {
         results.push({
           attemptId: attempt.id,
+          roomId: attempt.room_id,
           ...rows[0],
           score: Number(rows[0].score),
         });
       }
+    }
+
+    const completedRoomIds = [...new Set(
+      results.map((result) => result.roomId),
+    )];
+
+    for (const roomId of completedRoomIds) {
+      await tx.query(
+        `UPDATE public.exam_rooms r
+         SET status = 'FINISHED',
+             finished_at = now(),
+             updated_at = now()
+         WHERE r.id = $1
+           AND r.status = 'RUNNING'
+           AND EXISTS (
+             SELECT 1
+             FROM public.room_participants rp
+             WHERE rp.room_id = r.id
+               AND rp.status <> 'KICKED'
+           )
+           AND NOT EXISTS (
+             SELECT 1
+             FROM public.room_participants rp
+             LEFT JOIN public.attempts a
+               ON a.room_id = rp.room_id
+              AND a.user_id = rp.user_id
+              AND a.kind = 'EXAM'
+             WHERE rp.room_id = r.id
+               AND rp.status <> 'KICKED'
+               AND (
+                 a.id IS NULL
+                 OR a.status NOT IN ('SUBMITTED', 'AUTO_SUBMITTED')
+               )
+           )`,
+        [roomId],
+      );
     }
 
     return results;
