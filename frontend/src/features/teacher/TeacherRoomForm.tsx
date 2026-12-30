@@ -173,8 +173,14 @@ export function TeacherRoomForm({
     [activeStudentsInput.length, maxParticipants]
   );
 
+function parseCleanInt(raw: string, max: number): number {
+  const digits = raw.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  if (!digits) return 0;
+  return Math.min(max, Number(digits));
+}
+
   function updateCell(topicId: string, field: "easy" | "medium" | "hard", raw: string) {
-    const val = Math.max(0, Math.min(50, Number(raw) || 0));
+    const val = parseCleanInt(raw, 50);
     setMatrixResult(null);
     setMatrixMap((prev) => {
       const cur = prev[topicId] ?? { easy: 0, medium: 0, hard: 0 };
@@ -337,16 +343,12 @@ export function TeacherRoomForm({
           allowReview,
           maxParticipants,
           matrixConfig,
-          source: studentSource,
-          students: activeStudentsInput.map(({ studentCode, fullName, email }) => ({
-            studentCode,
-            fullName,
-            email,
-          })),
+          source: "MANUAL",
+          students: [],
         });
         if (res.errors && res.errors.length > 0) {
           setRosterErrors(res.errors);
-          setError("Không thể xếp đủ toàn bộ danh sách sinh viên (đã rollback toàn bộ).");
+          setError("Không thể tạo phòng thi.");
           return;
         }
         const firstRoom = res.createdRooms?.[0] ?? res.rooms[0];
@@ -427,24 +429,24 @@ export function TeacherRoomForm({
           <label className={styles.field}>
             <span className={styles.label}>Thời lượng làm bài (phút)</span>
             <input
-              type="number"
-              min={5}
-              max={180}
+              type="text"
+              inputMode="numeric"
               className={styles.input}
-              value={durationMin}
-              onChange={(e) => setDurationMin(Number(e.target.value) || 0)}
+              value={durationMin === 0 ? "" : String(durationMin)}
+              onChange={(e) => setDurationMin(parseCleanInt(e.target.value, 180))}
+              placeholder="45"
             />
           </label>
 
           <label className={styles.field}>
             <span className={styles.label}>Sức chứa mỗi phòng (1–50 SV)</span>
             <input
-              type="number"
-              min={isEdit && initialRoom ? Math.max(1, initialRoom.participantCount) : 1}
-              max={ROOM_LIMITS.MAX_STUDENTS_PER_ROOM}
+              type="text"
+              inputMode="numeric"
               className={styles.input}
-              value={maxParticipants}
-              onChange={(e) => setMaxParticipants(Number(e.target.value) || 50)}
+              value={maxParticipants === 0 ? "" : String(maxParticipants)}
+              onChange={(e) => setMaxParticipants(parseCleanInt(e.target.value, ROOM_LIMITS.MAX_STUDENTS_PER_ROOM))}
+              placeholder="50"
             />
           </label>
 
@@ -534,33 +536,30 @@ export function TeacherRoomForm({
                       </td>
                       <td style={{ textAlign: "center" }}>
                         <input
-                          type="number"
-                          min={0}
-                          max={tp.avail.EASY}
+                          type="text"
+                          inputMode="numeric"
                           className={styles.numCellInput}
-                          value={cell.easy}
+                          value={String(cell.easy)}
                           onChange={(e) => updateCell(tp.id, "easy", e.target.value)}
                         />
                         <div style={{ fontSize: "0.75rem", color: "var(--ink-muted)" }}>/ {tp.avail.EASY}</div>
                       </td>
                       <td style={{ textAlign: "center" }}>
                         <input
-                          type="number"
-                          min={0}
-                          max={tp.avail.MEDIUM}
+                          type="text"
+                          inputMode="numeric"
                           className={styles.numCellInput}
-                          value={cell.medium}
+                          value={String(cell.medium)}
                           onChange={(e) => updateCell(tp.id, "medium", e.target.value)}
                         />
                         <div style={{ fontSize: "0.75rem", color: "var(--ink-muted)" }}>/ {tp.avail.MEDIUM}</div>
                       </td>
                       <td style={{ textAlign: "center" }}>
                         <input
-                          type="number"
-                          min={0}
-                          max={tp.avail.HARD}
+                          type="text"
+                          inputMode="numeric"
                           className={styles.numCellInput}
-                          value={cell.hard}
+                          value={String(cell.hard)}
                           onChange={(e) => updateCell(tp.id, "hard", e.target.value)}
                         />
                         <div style={{ fontSize: "0.75rem", color: "var(--ink-muted)" }}>/ {tp.avail.HARD}</div>
@@ -578,100 +577,6 @@ export function TeacherRoomForm({
             </div>
           )}
         </div>
-
-        {/* Create-mode: Nhập danh sách MSSV hoặc Import Excel để tự chia phòng (<= 250 SV) */}
-        {!isEdit && (
-          <div className={styles.excelBox} style={{ flexDirection: "column", alignItems: "stretch", gap: 14 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-              <div>
-                <div style={{ fontWeight: 900, fontSize: "1.1rem", color: "#125173" }}>
-                  Danh sách sinh viên đợt thi (Tối đa {ROOM_LIMITS.MAX_STUDENTS_PER_BATCH} SV)
-                </div>
-                <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--ink)" }}>
-                  Nếu vượt quá {maxParticipants} SV/phòng, hệ thống tự động chia thành nhiều phòng cùng khung giờ trong 1 transaction nguyên tử.
-                </div>
-              </div>
-              <div style={{ display: "inline-flex", gap: 8 }}>
-                <button
-                  type="button"
-                  className={`${styles.smallBtn} ${studentSource === "MANUAL" ? styles.smallBtnBlue : ""}`}
-                  onClick={() => setStudentSource("MANUAL")}
-                >
-                  Nhập MSSV
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.smallBtn} ${studentSource === "EXCEL" ? styles.smallBtnBlue : ""}`}
-                  onClick={() => setStudentSource("EXCEL")}
-                >
-                  Import Excel / CSV
-                </button>
-              </div>
-            </div>
-
-            {studentSource === "MANUAL" ? (
-              <textarea
-                className={styles.textarea}
-                value={mssvText}
-                onChange={(e) => {
-                  setMssvText(e.target.value);
-                  setRosterErrors([]);
-                }}
-                placeholder={"Nhập 1 hoặc nhiều MSSV (xuống dòng hoặc ngăn cách bởi dấu phẩy), ví dụ:\n20220101\n20220102, 20220103"}
-              />
-            ) : (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".xlsx,.csv,.tsv,.txt"
-                  onChange={handleExcelFile}
-                  style={{ display: "none" }}
-                />
-                <button type="button" className="cute-btn cute-btn-blue" onClick={() => fileInputRef.current?.click()}>
-                  Chọn file Excel (.xlsx / .csv)
-                </button>
-                <button type="button" className="cute-btn cute-btn-soft" onClick={downloadSampleRosterCsv}>
-                  Tải file mẫu
-                </button>
-                {excelFileName && (
-                  <span style={{ fontWeight: 800, color: "#1d7a52" }}>
-                    Đã đọc: {excelFileName} ({excelRows.length} SV)
-                  </span>
-                )}
-              </div>
-            )}
-
-            <UnknownStudentsAlert rows={activeStudentsInput} fromFile={studentSource === "EXCEL"} />
-
-            {activeStudentsInput.length > 0 && (
-              <div
-                style={{
-                  padding: "10px 14px",
-                  borderRadius: 12,
-                  background:
-                    activeStudentsInput.length > ROOM_LIMITS.MAX_STUDENTS_PER_BATCH || duplicateCodes.length > 0
-                      ? "var(--danger-soft)"
-                      : "#ffffff",
-                  border: "1.5px solid var(--border-strong)",
-                  fontSize: "0.94rem",
-                  fontWeight: 700,
-                }}
-              >
-                {activeStudentsInput.length > ROOM_LIMITS.MAX_STUDENTS_PER_BATCH ? (
-                  <span style={{ color: "#a93241" }}>
-                    ⚠ Vượt giới hạn {ROOM_LIMITS.MAX_STUDENTS_PER_BATCH} SV/đợt ({activeStudentsInput.length} SV). Vui lòng chia nhỏ.
-                  </span>
-                ) : (
-                  <span>
-                    Dự kiến xếp <strong>{activeStudentsInput.length} SV</strong> →{" "}
-                    <strong>{splitPlan.length} phòng</strong> ({splitPlan.join(" + ")} SV) cùng khung giờ &amp; cấu hình đề.
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-        )}
 
         {error && (
           <div className={styles.alertWarn} role="alert">
@@ -702,13 +607,7 @@ export function TeacherRoomForm({
             </button>
           )}
           <button type="submit" className="cute-btn cute-btn-primary" disabled={submitting}>
-            {submitting
-              ? "Đang xử lý..."
-              : isEdit
-                ? "Lưu thay đổi phòng thi"
-                : splitPlan.length > 1
-                  ? `Tạo ${splitPlan.length} phòng thi (${activeStudentsInput.length} SV)`
-                  : "Tạo phòng thi"}
+            {submitting ? "Đang xử lý..." : isEdit ? "Lưu thay đổi phòng thi" : "Tạo phòng thi"}
           </button>
         </div>
       </form>
