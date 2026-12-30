@@ -73,6 +73,15 @@ function createAuth({ pool, push, log, getSettings }) {
 
   const open = (connId, ip) => ({ connId, ip, auth: null, expired: false, closed: false, queue: Promise.resolve() });
 
+  function isOnline(userId) {
+    const session = sessions.get(userId);
+    return Boolean(
+      session?.conn
+      && !session.conn.closed
+      && session.conn.auth === session
+    );
+  }
+
   /** Mất kết nối: gỡ khỏi phiên nhưng không thu hồi, để client nối lại được */
   function close(conn) {
     conn.closed = true;
@@ -386,7 +395,7 @@ function createAuth({ pool, push, log, getSettings }) {
     }
   }
 
-  return { open, close, check, handle, revokeIn, announce, handles: (type) => type in HANDLERS, revokeSessions, setInExam, sweep };
+  return { open, close, check, handle, revokeIn, announce, handles: (type) => type in HANDLERS, revokeSessions, setInExam, isOnline, sweep };
 }
 
 module.exports = { createAuth, gateError, isStrongPassword, afterFailure, BCRYPT_COST };
