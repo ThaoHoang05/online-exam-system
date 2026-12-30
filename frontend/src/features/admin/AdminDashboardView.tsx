@@ -356,13 +356,6 @@ export function AdminDashboardView() {
               Xem Audit Log →
             </Link>
           </section>
-
-          <section className={tStyles.formCard} style={{ padding: 20, gap: 8, background: "#fffaf3" }}>
-            <h2 style={{ margin: 0, fontSize: "1.02rem", fontWeight: 900 }}>Trạng thái mở rộng</h2>
-            <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--ink-muted)", fontWeight: 600, lineHeight: 1.5 }}>
-              Giám sát Server Console (CV-41) sẽ được tích hợp khi nhóm hoàn tất kiểm thử tải 250 bot (H15).
-            </p>
-          </section>
         </aside>
       </div>
     </div>

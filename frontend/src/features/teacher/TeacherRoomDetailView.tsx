@@ -307,7 +307,7 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
   async function runStatusAction(action: "START" | "PAUSE" | "RESUME" | "FINISH" | "CLOSE", reason?: string) {
     if (!room) return;
     if (action === "CLOSE" && !reason?.trim()) {
-      notify("Bắt buộc nhập lý do khi chủ động đóng phòng (CV-22).");
+      notify("Bắt buộc nhập lý do khi chủ động đóng phòng.");
       return;
     }
     if (action === "FINISH" && !window.confirm("Kết thúc ca thi ngay? Mọi bài chưa nộp sẽ được nộp với các đáp án đã lưu và không thể mở lại.")) return;
@@ -832,7 +832,7 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
             {roomStats && roomStats.scoreDistribution.length > 0 && (
               <div className={styles.previewBox}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                  <div style={{ fontWeight: 900, fontSize: "1.05rem" }}>Phân bố điểm của phòng (FR-38)</div>
+                  <div style={{ fontWeight: 900, fontSize: "1.05rem" }}>Phân bố điểm của phòng</div>
                   {statsLoading && <span style={{ fontSize: "0.84rem", color: "var(--ink-muted)", fontWeight: 700 }}>Đang cập nhật…</span>}
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>

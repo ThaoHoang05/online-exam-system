@@ -117,7 +117,7 @@ export function TeacherSubjectDetailView({ subjectId }: { subjectId: string }) {
               <strong style={{ color: accent.text }}>{vis.total} câu ({bank === "EXAM" ? "Đề thi" : "Luyện tập"})</strong> · Dễ: {vis.EASY} · Trung bình: {vis.MEDIUM} · Khó: {vis.HARD}
             </p>
             <p style={{ margin: "6px 0 0", fontSize: "0.88rem", color: "var(--ink-muted)", fontWeight: 600 }}>
-              Danh mục Môn / Chương / Chủ đề do Quản trị viên quản lý (FR-01).
+              Danh mục Môn / Chương / Chủ đề do Quản trị viên quản lý.
             </p>
           </div>
           <ChiiBear size={72} mood="study" />

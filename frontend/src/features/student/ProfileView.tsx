@@ -55,7 +55,7 @@ export function ProfileView({ security = false }: { security?: boolean }) {
       return;
     }
     if (newPassword.length < 8 || !/\p{L}/u.test(newPassword) || !/\d/.test(newPassword)) {
-      setPwError("Mật khẩu mới cần có ít nhất 8 ký tự, gồm cả chữ và số (FR-02/FR-07).");
+      setPwError("Mật khẩu mới cần có ít nhất 8 ký tự, gồm cả chữ và số.");
       return;
     }
     if (newPassword === oldPassword) {

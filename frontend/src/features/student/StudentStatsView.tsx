@@ -271,7 +271,7 @@ export function StudentStatsView() {
                   Biểu đồ đường: Điểm qua các lần thi
                 </h2>
                 <span className="cute-badge" style={{ background: "var(--pink-soft)", color: "var(--pink-dark)", borderColor: "#f7c7d5" }}>
-                  FR-38 · Thi chính thức
+                  Thi chính thức
                 </span>
               </div>
               <ScoreLineChart
