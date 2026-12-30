@@ -208,6 +208,8 @@ export function formatExamError(code?: string, data?: Record<string, unknown>): 
       return "Bài thi đã kết thúc, không thể thay đổi đáp án.";
     case "RESULT_NOT_AVAILABLE":
       return "Kết quả bài thi chưa sẵn sàng.";
+    case "RESULT_UNREADABLE":
+      return "Không giải mã được kết quả bài thi. Vui lòng báo quản trị viên.";
     case "DUPLICATE_IN_BATCH":
       return "Danh sách có MSSV bị trùng lặp.";
     case "STUDENT_NOT_FOUND":

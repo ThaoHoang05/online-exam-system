@@ -114,6 +114,12 @@ await audit(ctx, 'room.start', { entityType: 'room', entityId: room.id, details:
 
 Dọn log cũ (tối thiểu giữ 90 ngày), chạy ở thư mục gốc: `node --env-file=.env backend/scripts/log-prune.js --days 180`
 
+## Kết quả thi được mã hóa
+
+`score`, `correct_count`, `passed` của bài **thi** để trống trong CSDL; giá trị thật nằm ở `result_enc`. Đọc bằng `openResult(id, dòng attempts)` trong [result-crypto.js](result-crypto.js), câu SELECT phải lấy cả `result_enc, result_iv, result_tag`. Kiểm tra quyền trước khi trả, và đừng đưa điểm vào `audit`. Luyện tập vẫn lưu rõ.
+
+Kết quả lưu từ trước khi có mã hóa: `node --env-file=.env backend/scripts/encrypt-results.js`
+
 ## Cấu hình hệ thống
 
 ```js
