@@ -199,9 +199,14 @@ async function getRoomDetail(ctx, body = {}) {
 
   if (isStudent) {
     const { rows: [membership] } = await ctx.db.query(
-      `SELECT id
-       FROM room_participants
-       WHERE room_id = $1 AND user_id = $2 AND status <> 'KICKED'`,
+      `UPDATE room_participants
+       SET status = 'JOINED',
+           joined_at = COALESCE(joined_at, now()),
+           last_seen_at = now()
+       WHERE room_id = $1
+         AND user_id = $2
+         AND status <> 'KICKED'
+       RETURNING id`,
       [roomId, ctx.user.id],
     );
     if (!membership) throw new RequestError('FORBIDDEN');

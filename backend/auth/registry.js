@@ -59,6 +59,7 @@ async function dispatch({ auth, pool, broadcastNotice }, conn, type, body, reply
   const scope = PERMISSIONS[action][user.role];
   const ctx = {
     user, ip: conn.ip, action, scope, db: pool, transaction: (fn) => inTransaction(pool, fn),
+    isUserOnline: (userId) => auth.isOnline(userId),
     // Broadcast NOTICE sau khi transaction nghiệp vụ đã COMMIT.
     broadcastNotice: (body) => broadcastNotice?.(body),
     // Đẩy một người ra khỏi máy đang dùng, xem accounts.js
