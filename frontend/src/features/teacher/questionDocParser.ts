@@ -176,10 +176,8 @@ async function extractLinesFromPdf(buffer: ArrayBuffer): Promise<DocLine[]> {
     );
   }
 
-  // Disable external CDN worker fetch inside offline Electron apps
-  if (pdfjs.GlobalWorkerOptions) {
-    pdfjs.GlobalWorkerOptions.workerSrc = "";
-  }
+  // Worker đóng gói cùng app, không tải từ Internet
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url).toString();
 
   const loadingTask = pdfjs.getDocument({
     data: new Uint8Array(buffer),
@@ -238,29 +236,23 @@ function parseDifficultyTag(text: string): { level: DifficultyLevel | null; clea
 
 /** Splits inline options like `A. 10   B. 20   C. 30   D. 40` into individual option tokens. */
 function splitInlineOptions(line: string): Array<{ letter: string; text: string; star: boolean }> | null {
-  const re = /(?:^|\s)(\*?)\s*([A-Fa-f])\s*[.)]\s+/g;
+  // "A.abc" không có dấu cách chỉ nhận với chữ hoa, để không nhầm "e.g."
+  const re = /(?:^|\s)(\*?)\s*(?:([A-Ha-h])\s*[.)]\s+|([A-H])[.)](?=\S))/g;
   const matches: Array<{ index: number; end: number; star: boolean; letter: string }> = [];
   let m: RegExpExecArray | null;
   while ((m = re.exec(line)) !== null) {
     const startOffset = m.index + (m[0].startsWith(" ") || m[0].startsWith("\t") ? 1 : 0);
-    matches.push({
-      index: startOffset,
-      end: m.index + m[0].length,
-      star: m[1] === "*",
-      letter: m[2].toUpperCase(),
-    });
+    const letter = (m[2] ?? m[3]).toUpperCase();
+    const prev = matches.at(-1);
+    // Trong cùng dòng phải nối tiếp A, B, C...; nhảy cóc ("A. ... C. ...") chỉ nhận khi có khoảng trống rộng (chia cột)
+    if (prev && letter.charCodeAt(0) !== prev.letter.charCodeAt(0) + 1) {
+      const wideGap = /^\s*(?:\t|\s{2})/.test(m[0]);
+      if (!wideGap || letter <= prev.letter) continue;
+    }
+    matches.push({ index: startOffset, end: m.index + m[0].length, star: m[1] === "*", letter });
   }
   if (matches.length === 0) return null;
   if (matches[0].index > 2) return null;
-
-  // Ensure monotonic A -> B -> C... when multiple on 1 line
-  if (matches.length > 1) {
-    for (let i = 1; i < matches.length; i++) {
-      if (matches[i].letter.charCodeAt(0) <= matches[i - 1].letter.charCodeAt(0)) {
-        return null;
-      }
-    }
-  }
 
   return matches.map((cur, idx) => {
     const nextStart = idx + 1 < matches.length ? matches[idx + 1].index : line.length;
@@ -300,7 +292,7 @@ export function validateQuestionDraft(q: ParsedQuestionDraft): string[] {
 
 const QUESTION_START_RE = /^(?:câu|cau|question|bài|bai)\s*(\d+)\s*[:.)\-]?\s*(.*)$/i;
 const NUMBER_START_RE = /^(\d{1,3})\s*[.)]\s+(.+)$/;
-const ANSWER_LINE_RE = /^(?:đáp\s*án|dap\s*an|answer|ans|đ\.a)\s*[:\-]?\s*([A-Fa-f](?:\s*[,;\/&\s]\s*[A-Fa-f])*)\s*\.?$/i;
+const ANSWER_LINE_RE = /^(?:đáp\s*án|dap\s*an|answer|ans|đ\.a)(?:\s*đúng)?(?:\s*là)?\s*[:\-]?\s*([A-Ha-h](?:\s*[,;\/&\s]?\s*[A-Ha-h])*)\s*\.?$/i;
 const EXPLAIN_LINE_RE = /^(?:giải\s*thích|giai\s*thich|hướng\s*dẫn|explanation|note)\s*[:\-]\s*(.*)$/i;
 
 export function parseQuestionLines(lines: DocLine[], defaultDifficulty: DifficultyLevel): ParsedQuestionDraft[] {
@@ -322,7 +314,17 @@ export function parseQuestionLines(lines: DocLine[], defaultDifficulty: Difficul
       return;
     }
 
-    const opts = current.options.slice(0, 6);
+    const opts = [...current.options].sort((a, b) => a.letter.localeCompare(b.letter));   // chia 2 cột thì đọc được A, C, B, D
+    const letterIssues: string[] = [];
+    if (opts.some((o, i) => o.letter !== String.fromCharCode(65 + i))) {
+      letterIssues.push(`Các lựa chọn phải lần lượt là A, B, C... (đọc được: ${opts.map((o) => o.letter).join(", ")}).`);
+    }
+    for (const o of opts) {
+      const stray = o.text.match(/\s([A-H])[.)]\s/)?.[1];
+      if (stray && !opts.some((x) => x.letter === stray)) {
+        letterIssues.push(`Lựa chọn ${o.letter} có chứa "${stray}.", hãy để mỗi lựa chọn một dòng.`);
+      }
+    }
     const correctSet = new Set<number>();
     let sourceHint: string | undefined;
 
@@ -330,6 +332,7 @@ export function parseQuestionLines(lines: DocLine[], defaultDifficulty: Difficul
       for (const letter of current.explicitAnswers) {
         const idx = opts.findIndex((o) => o.letter === letter);
         if (idx >= 0) correctSet.add(idx);
+        else letterIssues.push(`Đáp án ${letter} không có trong các lựa chọn.`);
       }
       if (correctSet.size > 0) sourceHint = "Từ dòng Đáp án";
     }
@@ -362,7 +365,7 @@ export function parseQuestionLines(lines: DocLine[], defaultDifficulty: Difficul
       sourceHint,
       issues: [],
     };
-    draft.issues = validateQuestionDraft(draft);
+    draft.issues = [...letterIssues, ...validateQuestionDraft(draft)];
     drafts.push(draft);
     current = null;
   };
@@ -374,7 +377,7 @@ export function parseQuestionLines(lines: DocLine[], defaultDifficulty: Difficul
     // 1. Answer line
     const ansMatch = raw.match(ANSWER_LINE_RE);
     if (ansMatch && current) {
-      const letters = ansMatch[1].match(/[A-Fa-f]/g) ?? [];
+      const letters = ansMatch[1].match(/[A-H]/gi) ?? [];
       current.explicitAnswers = Array.from(new Set(letters.map((l) => l.toUpperCase())));
       current.inExplanation = false;
       continue;

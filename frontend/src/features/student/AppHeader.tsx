@@ -21,6 +21,7 @@ export function AppHeader({ role }: { role?: UserRole }) {
   const [open, setOpen] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [disconnected, setDisconnected] = useState(false);
+  const [shortRoom, setShortRoom] = useState<{ roomId: string; title: string } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -43,20 +44,19 @@ export function AppHeader({ role }: { role?: UserRole }) {
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.examAPI) return;
-    const unsubscribe = window.examAPI.onPush(({ type, payload }) => {
-      const p = (payload ?? {}) as { kind?: string };
+    const unsubscribe = window.examAPI.onPush(({ payload }) => {
+      const p = (payload ?? {}) as { kind?: string; roomId?: string; title?: string };
       if (p.kind === "CONNECTION_DOWN") {
         setDisconnected(true);
       } else if (p.kind === "CONNECTION_UP") {
         // Electron Main Process (gatewayClient.cjs) tự động resume phiên bằng token lưu nội bộ.
         setDisconnected(false);
-      } else if (type === MSG.NOTICE && p.kind === "SESSION_REVOKED") {
-        clearAuthSession();
-        router.replace("/login?reason=revoked");
+      } else if (p.kind === "ROOM_PREPARE_FAILED" && p.roomId) {
+        setShortRoom({ roomId: p.roomId, title: p.title ?? "" });
       }
     });
     return unsubscribe;
-  }, [router]);
+  }, []);
 
   const effectiveRole: UserRole =
     user?.role ??
@@ -127,6 +127,17 @@ export function AppHeader({ role }: { role?: UserRole }) {
           }}
         >
           Mất kết nối tới Gateway — đang tự động thử nối lại...
+        </div>
+      )}
+      {shortRoom && (
+        <div role="alert" className={styles.roomAlert}>
+          <span>Phòng &quot;{shortRoom.title}&quot; chưa sinh được đề vì thiếu câu hỏi.</span>
+          <Link href={`${isAdmin ? "/admin" : "/teacher"}/rooms/${shortRoom.roomId}`} onClick={() => setShortRoom(null)}>
+            Xem phòng
+          </Link>
+          <button type="button" aria-label="Đóng thông báo" onClick={() => setShortRoom(null)}>
+            ✕
+          </button>
         </div>
       )}
       <div className={styles.bar}>

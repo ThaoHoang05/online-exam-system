@@ -23,16 +23,19 @@ import styles from "./exam.module.css";
 
 const RETRY_MS = 3000;
 
-type SaveState = "idle" | "saving" | "saved" | "failed";
+type SaveState = "idle" | "saving" | "saved" | "failed" | "rejected";   // failed: tự gửi lại; rejected: server từ chối hẳn
 
 type AnswerRecord = {
   savedIds: string[];
   flagged: boolean;
   seq: number;
   state: SaveState;
+  error?: string;
 };
 
 const EMPTY_ANS: AnswerRecord = { savedIds: [], flagged: false, seq: 0, state: "idle" };
+// Gửi lại cũng không được. Mã khác (mất mạng, quá tải, phòng vừa tạm dừng...) thì thử lại để không mất đáp án.
+const PERMANENT_ERRORS = ["ATTEMPT_TIME_EXPIRED", "ATTEMPT_NOT_IN_PROGRESS", "BAD_REQUEST", "FORBIDDEN", "NOT_FOUND"];
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 function formatClock(totalSeconds: number) {
@@ -220,7 +223,7 @@ export function ExamWorkspace({
       if (!attemptId) return;
       const cur = latestRef.current[qid];
       if (!cur) return;
-      const sent: AnswerRecord = { ...cur, state: "saving" };
+      const sent: AnswerRecord = { ...cur, state: "saving", error: undefined };
       updateAnswer(qid, sent);
       try {
         await saveAttemptAnswer({
@@ -233,9 +236,11 @@ export function ExamWorkspace({
         if (latestRef.current[qid]?.seq === sent.seq) {
           updateAnswer(qid, { ...sent, state: "saved" });
         }
-      } catch {
+      } catch (e) {
         if (latestRef.current[qid]?.seq === sent.seq) {
-          updateAnswer(qid, { ...sent, state: "failed" });
+          const { code, message } = e as Error & { code?: string };
+          const rejected = PERMANENT_ERRORS.includes(code ?? "");
+          updateAnswer(qid, { ...sent, state: rejected ? "rejected" : "failed", error: message });
         }
       }
     },
@@ -313,7 +318,7 @@ export function ExamWorkspace({
   }, [answers, drafts, questions]);
 
   const failedCount = useMemo(
-    () => Object.values(answers).filter((a) => a.state === "failed" || a.state === "saving").length,
+    () => Object.values(answers).filter((a) => a.state !== "saved" && a.state !== "idle").length,
     [answers]
   );
 
@@ -321,6 +326,37 @@ export function ExamWorkspace({
     () => questions.filter((q) => (answers[q.id]?.savedIds.length ?? 0) === 0).length,
     [answers, questions]
   );
+
+  const toggleOption = useCallback(
+    (optionId: string) => {
+      const q = questions[index];
+      if (!q || roomPaused) return;
+      setDrafts((prev) => {
+        const cur = prev[q.id] ?? latestRef.current[q.id]?.savedIds ?? [];
+        const next = cur.includes(optionId)
+          ? cur.filter((id) => id !== optionId)   // bấm lại để bỏ chọn, được phép để trống (FR-28)
+          : q.questionType === "MULTIPLE_CHOICE"
+            ? [...cur, optionId]
+            : [optionId];
+        return { ...prev, [q.id]: next };
+      });
+    },
+    [index, questions, roomPaused]
+  );
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (confirmOpen || roomPaused || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "ArrowLeft") setIndex((i) => Math.max(0, i - 1));
+      else if (e.key === "ArrowRight") setIndex((i) => Math.max(0, Math.min(questions.length - 1, i + 1)));
+      else if (/^[1-6]$/.test(e.key)) {
+        const option = questions[index]?.options[Number(e.key) - 1];
+        if (option) toggleOption(option.id);
+      } else if (e.key.toLowerCase() === "f") handleToggleFlag();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmOpen, handleToggleFlag, index, questions, roomPaused, toggleOption]);
 
   if (loading) return <PageLoading />;
 
@@ -341,90 +377,88 @@ export function ExamWorkspace({
   const isMulti = current.questionType === "MULTIPLE_CHOICE";
   const displayedSelected = drafts[current.id] !== undefined ? drafts[current.id] : curAns.savedIds;
   const hasUnsavedChange = !sameSet([...displayedSelected].sort(), curAns.savedIds);
+  const saveBroken = curAns.state === "failed" || curAns.state === "rejected";
   const timerUrgent = remainingSec <= 120;
-
-  function toggleOption(optionId: string) {
-    if (roomPaused) return;
-    setDrafts((prev) => {
-      const cur = prev[current.id] !== undefined ? prev[current.id] : curAns.savedIds;
-      const next = isMulti
-        ? cur.includes(optionId)
-          ? cur.filter((id) => id !== optionId)
-          : [...cur, optionId]
-        : [optionId];
-      return { ...prev, [current.id]: next };
-    });
-  }
+  const [saveLabel, saveClass] = hasUnsavedChange
+    ? ["Chưa lưu đáp án", styles.saveUnsaved]
+    : curAns.state === "rejected"
+      ? [`Không lưu được: ${curAns.error}`, styles.saveUnsaved]
+      : curAns.state === "failed"
+        ? ["Lưu thất bại, đang thử lại", styles.saveUnsaved]
+        : curAns.state === "saving"
+          ? ["Đang lưu...", styles.saveSaving]
+          : curAns.savedIds.length > 0
+            ? ["Đã lưu", styles.saveSaved]
+            : ["Chưa làm", styles.saveIdle];
 
   return (
-    <div className={styles.page}>
+    <div className={styles.shell}>
       {!online && (
         <div className={styles.offlineBanner} role="alert">
           ⚠ Mất kết nối tới máy chủ — đáp án đã chọn vẫn giữ trên máy và sẽ tự gửi lại khi có mạng.
         </div>
       )}
 
-      <header className={styles.topBar}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <HachiCat size={36} />
-          <h1 style={{ margin: 0, fontSize: "1.18rem", fontWeight: 900 }}>{roomTitle}</h1>
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <div className={`${styles.timer} ${timerUrgent ? styles.timerUrgent : ""}`} aria-label="Thời gian còn lại">
-            {roomPaused ? "⏸ " : ""}
-            {formatClock(remainingSec)}
+      <header className={styles.topbar}>
+        <div className={styles.topbarInner}>
+          <h1 className={styles.examTitle}>{roomTitle}</h1>
+          <div className={styles.statusGroup}>
+            <div className={`${styles.timerPill} ${timerUrgent ? styles.timerUrgent : ""}`} role="timer" aria-label="Thời gian còn lại">
+              {roomPaused ? "⏸ " : ""}
+              {formatClock(remainingSec)}
+            </div>
+            <button
+              type="button"
+              className="cute-btn cute-btn-primary"
+              disabled={roomPaused || submitting}
+              onClick={() => {
+                setSubmitError(null);
+                setConfirmOpen(true);
+              }}
+            >
+              Nộp bài
+            </button>
           </div>
-          <button
-            type="button"
-            className="cute-btn cute-btn-primary"
-            disabled={roomPaused || submitting}
-            onClick={() => {
-              setSubmitError(null);
-              setConfirmOpen(true);
-            }}
-          >
-            Nộp bài
-          </button>
         </div>
       </header>
 
-      <div className={styles.workspace}>
+      <div className={styles.layout}>
         <main className={styles.questionCard}>
           <div className={styles.qHeader}>
-            <div style={{ fontWeight: 900, fontSize: "1.08rem" }}>
-              Câu {index + 1} / {questions.length}
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span className={styles.qBadge}>
+                Câu {index + 1} / {questions.length}
+              </span>
+              {isMulti && (
+                <span className="cute-badge" style={{ background: "var(--blue-soft)", color: "#165d84", borderColor: "#9fd4e8" }}>
+                  Chọn tất cả đáp án đúng
+                </span>
+              )}
             </div>
-            <div style={{ fontSize: "0.88rem", fontWeight: 800 }}>
-              {hasUnsavedChange ? (
-                <span style={{ color: "#a85200" }}>● Chưa bấm Lưu đáp án</span>
-              ) : curAns.state === "saving" ? (
-                <span style={{ color: "#1e78a8" }}>Đang lưu...</span>
-              ) : curAns.state === "failed" ? (
-                <span style={{ color: "#b93b4b" }}>Lỗi lưu — sẽ tự thử lại</span>
-              ) : curAns.state === "saved" ? (
-                <span style={{ color: "#1d7a52" }}>✓ Đã lưu</span>
-              ) : null}
-            </div>
+            <span className={`${styles.saveState} ${saveClass}`} aria-live="polite">
+              {saveLabel}
+            </span>
           </div>
 
           <div className={styles.qBody}>
             <QuestionBlocks blocks={current.contentBlocks as QuestionBlock[]} />
           </div>
 
-          <div className={styles.optionsList}>
+          <div className={styles.options} role={isMulti ? "group" : "radiogroup"} aria-label={`Phương án câu ${index + 1}`}>
             {current.options.map((opt) => {
               const selected = displayedSelected.includes(opt.id);
               return (
                 <button
                   key={opt.id}
                   type="button"
+                  role={isMulti ? "checkbox" : "radio"}
+                  aria-checked={selected}
                   disabled={roomPaused}
                   onClick={() => toggleOption(opt.id)}
-                  className={`${styles.optionBtn} ${selected ? styles.optionSelected : ""}`}
+                  className={`${styles.option} ${selected ? styles.optionSelected : ""}`}
                 >
-                  <span className={styles.optLabel}>{opt.label}</span>
-                  <span className={styles.optContent}>
+                  <span className={styles.optionKey}>{opt.label}</span>
+                  <span>
                     <OptionText blocks={opt.content as QuestionBlock[]} />
                   </span>
                 </button>
@@ -435,7 +469,8 @@ export function ExamWorkspace({
           <div className={styles.qFooter}>
             <button
               type="button"
-              className={`cute-btn ${curAns.flagged ? "cute-btn-yellow" : "cute-btn-soft"}`}
+              className={`${styles.flagBtn} ${curAns.flagged ? styles.flagBtnActive : ""}`}
+              title="Phím tắt: F"
               disabled={roomPaused}
               onClick={handleToggleFlag}
             >
@@ -445,13 +480,13 @@ export function ExamWorkspace({
             <button
               type="button"
               className="cute-btn cute-btn-blue"
-              disabled={roomPaused || curAns.state === "saving"}
+              disabled={roomPaused || curAns.state === "saving" || (!hasUnsavedChange && !saveBroken)}
               onClick={handleSaveCurrent}
             >
               {curAns.state === "saving" ? "Đang lưu..." : "Lưu đáp án"}
             </button>
 
-            <div style={{ display: "inline-flex", gap: 8 }}>
+            <div className={styles.navBtns}>
               <button
                 type="button"
                 className="cute-btn cute-btn-soft"
@@ -472,12 +507,15 @@ export function ExamWorkspace({
           </div>
         </main>
 
-        <aside className={styles.paletteCard} aria-label="Danh sách câu hỏi">
-          <h2 style={{ margin: "0 0 12px", fontSize: "1.05rem", fontWeight: 900 }}>Danh sách câu</h2>
+        <aside className={styles.sidebar} aria-label="Danh sách câu hỏi">
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <h2 style={{ margin: 0, fontSize: "1.14rem", fontWeight: 800 }}>Danh sách câu</h2>
+            <HachiCat size={48} />
+          </div>
           <div className={styles.paletteGrid}>
             {questions.map((q, qi) => {
               const rec = answers[q.id];
-              const isSaved = (rec?.savedIds.length ?? 0) > 0;
+              const isSaved = rec?.state === "saved" && rec.savedIds.length > 0;
               const isFlagged = Boolean(rec?.flagged);
               return (
                 <button
@@ -548,7 +586,7 @@ export function ExamWorkspace({
               )}
               {failedCount > 0 && (
                 <strong style={{ color: "#b93b4b" }}>
-                  Còn {failedCount} câu đang lưu/lỗi mạng!{" "}
+                  Còn {failedCount} câu chưa lưu được lên máy chủ!{" "}
                 </strong>
               )}
               {unansweredCount > 0

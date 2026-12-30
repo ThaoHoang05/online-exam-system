@@ -73,6 +73,11 @@ function createAuth({ pool, push, log, getSettings }) {
 
   const open = (connId, ip) => ({ connId, ip, auth: null, expired: false, closed: false, queue: Promise.resolve() });
 
+  /** Đẩy NOTICE tới máy người này đang dùng; không trực tuyến thì bỏ qua. */
+  function notify(userId, body) {
+    if (isOnline(userId)) push(sessions.get(userId).conn.connId, MSG.NOTICE, body);
+  }
+
   function isOnline(userId) {
     const session = sessions.get(userId);
     return Boolean(
@@ -298,7 +303,10 @@ function createAuth({ pool, push, log, getSettings }) {
   }
 
   const describe = (s, user) => ({
-    user: { id: user.id, loginName: user.login_name, displayName: user.display_name, role: user.role },
+    user: {
+      id: user.id, loginName: user.login_name, displayName: user.display_name,
+      studentNo: user.student_no, email: user.email, role: user.role,
+    },
     mustChangePassword: user.must_change_password,
     expiresAt: new Date(s.expiresAt).toISOString(),
   });
@@ -395,7 +403,7 @@ function createAuth({ pool, push, log, getSettings }) {
     }
   }
 
-  return { open, close, check, handle, revokeIn, announce, handles: (type) => type in HANDLERS, revokeSessions, setInExam, isOnline, sweep };
+  return { open, close, check, handle, revokeIn, announce, handles: (type) => type in HANDLERS, revokeSessions, setInExam, isOnline, notify, sweep };
 }
 
 module.exports = { createAuth, gateError, isStrongPassword, afterFailure, BCRYPT_COST };

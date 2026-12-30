@@ -14,7 +14,7 @@ test('dang nhap, dang xuat, doi mat khau', { skip }, async (t) => {
     for (const login of ['AN', 'An@X.vn']) {
       const r = await (await connect()).login(login);
       expectLogin(r);
-      assert.deepEqual(r.body.user, { id, loginName: 'an', displayName: 'an', role: 'TEACHER' });
+      assert.deepEqual(r.body.user, { id, loginName: 'an', displayName: 'an', studentNo: null, email: 'an@x.vn', role: 'TEACHER' });
       assert.equal(r.body.mustChangePassword, false);
       const s = await one('SELECT * FROM user_sessions WHERE user_id = $1 AND revoked_at IS NULL', [id]);
       assert.match(r.body.token, /^[0-9a-f]{64}$/);
@@ -26,6 +26,14 @@ test('dang nhap, dang xuat, doi mat khau', { skip }, async (t) => {
     // Kết nối đầu mất quyền ngay khi máy khác đăng nhập
     expectError(await opened[0].request(NO_SUCH_CMD), 'UNAUTHENTICATED');
     expectError(await opened[1].request(NO_SUCH_CMD), 'UNKNOWN_TYPE');
+  });
+
+  await t.test('thi sinh: dang nhap va noi lai deu tra MSSV, email', async () => {
+    await addUser('hoa', { email: 'hoa@x.vn', student_no: '20229999' });
+    const r = await (await connect()).login('hoa');
+    expectLogin(r);
+    const again = await (await connect()).resume(r.body.token);
+    for (const { user } of [r.body, again.body]) assert.deepEqual([user.studentNo, user.email], ['20229999', 'hoa@x.vn']);
   });
 
   await t.test('sai ten va sai mat khau tra cung mot loi; thieu truong -> BAD_REQUEST', async () => {

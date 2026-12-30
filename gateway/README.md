@@ -147,9 +147,9 @@ Mọi thông điệp, cả client ↔ gateway lẫn gateway ↔ backend, đều 
 | `0x06` | ECHO_OK | B → C | đúng payload đã gửi |
 | `0x07` | BYE | C → G | `{}` |
 | `0x08` | BYE_OK | G → C | `{}`, gửi xong thì gateway đóng |
-| `0x09` | NOTICE | B → C | thông báo đẩy xuống, `corrId = 0`. `{"kind":"SESSION_REVOKED","reason":"NEW_LOGIN"}`; `reason` còn có thể là `PASSWORD_CHANGED`, `ACCOUNT_LOCKED`, `ROLE_CHANGED`, `EXPIRED` |
+| `0x09` | NOTICE | B → C | thông báo đẩy xuống, `corrId = 0`. `{"kind":"SESSION_REVOKED","reason":"NEW_LOGIN"}`; `reason` còn có thể là `PASSWORD_CHANGED`, `ACCOUNT_LOCKED`, `ROLE_CHANGED`, `EXPIRED`. `{"kind":"ROOM_PREPARE_FAILED","roomId","title"}`: chỉ gửi chủ phòng khi tới giờ sinh đề mà thiếu câu hỏi |
 | `0x10` | AUTH_LOGIN | C → B | `{"login":"...","password":"..."}`, `login` là tên đăng nhập hoặc email |
-| `0x11` | AUTH_LOGIN_OK | B → C | `{"token","user":{"id","loginName","displayName","role"},"mustChangePassword","expiresAt"}` |
+| `0x11` | AUTH_LOGIN_OK | B → C | `{"token","user":{"id","loginName","displayName","studentNo","email","role"},"mustChangePassword","expiresAt"}` |
 | `0x12` | AUTH_LOGOUT | C → B | `{}` |
 | `0x13` | AUTH_LOGOUT_OK | B → C | `{}` |
 | `0x14` | AUTH_CHANGE_PW | C → B | `{"currentPassword","newPassword"}` |
@@ -222,6 +222,9 @@ Backend có thể trả thêm:
 | `PRACTICE_IN_PROGRESS` | Còn một lượt luyện tập chưa nộp; kèm `attemptId` để làm tiếp |
 | `PRACTICE_SUBMITTED` | Lưu đáp án vào lượt đã nộp |
 | `INSUFFICIENT_QUESTIONS` | Không đủ câu để tạo đề; kèm `needed`, `available`, `missing` |
+| `STUDENT_REMOVED_AFTER_DRAW` | Thêm lại thí sinh đã bị xóa khỏi phòng sau khi sinh đề; kèm `studentCodes` |
+| `INVALID_STUDENTS` | MSSV không khớp tài khoản sinh viên đang hoạt động (khi tạo phòng, thêm thí sinh); kèm `studentCodes`. `ROOM_ROSTER_CHECK` (`0x6a`, gửi `studentCodes`, nhận `invalidCodes`) kiểm tra trước lúc nhập |
+| `STUDENT_SCHEDULE_CONFLICT` | Thí sinh đã ở trong phòng thi khác trùng giờ (khi tạo phòng, thêm thí sinh, đổi lịch); kèm `studentCodes` |
 | `FORBIDDEN` | Sai vai trò, hoặc đối tượng ngoài phạm vi; kèm `reason: "IN_USE"` nếu mục cần xóa đang được dùng |
 | `NOT_FOUND` | Đối tượng không tồn tại |
 | `DUPLICATE` | Tạo giảng viên trùng; kèm `field`: `loginName` hoặc `email` |

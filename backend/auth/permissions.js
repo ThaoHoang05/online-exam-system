@@ -16,7 +16,7 @@ const PERMISSIONS = {
   'catalog.manage':           { ADMIN: 'unused', TEACHER: false,       STUDENT: false },   // chỉ xóa mới cần 'unused'
   'question.create':          { ADMIN: false,    TEACHER: true,        STUDENT: false },
   'question.edit':            { ADMIN: false,    TEACHER: 'own',       STUDENT: false },
-  'question.hide':            { ADMIN: 'all',    TEACHER: 'all',       STUDENT: false },
+  'question.hide':            { ADMIN: 'all',    TEACHER: 'own',       STUDENT: false },
   'question.delete':          { ADMIN: 'unused', TEACHER: 'ownUnused', STUDENT: false },
   'question.viewWithAnswers': { ADMIN: true,     TEACHER: true,        STUDENT: false },
   'room.manage':              { ADMIN: 'all',    TEACHER: 'own',       STUDENT: false },

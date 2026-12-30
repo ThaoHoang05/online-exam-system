@@ -100,10 +100,9 @@ export type MatrixCheckResult = {
   shortages: MatrixShortage[];
 };
 
-function unwrap<T>(res: { ok: boolean; data?: T; error?: string }, fallback: string): T {
+function unwrap<T>(res: { ok: boolean; data?: T; error?: string; details?: Record<string, unknown> }, fallback: string): T {
   if (!res.ok || !res.data) {
-    const extra = res.data as Record<string, unknown> | undefined;
-    throw new Error(res.error ? formatExamError(res.error, extra) : fallback);
+    throw new Error(res.error ? formatExamError(res.error, res.details) : fallback);
   }
   return res.data;
 }

@@ -50,6 +50,11 @@ function formatRoom(row) {
   };
 }
 
+/** Kèm lý do phòng chờ chưa sinh được đề, chỉ dành cho người quản lý phòng. */
+function withPrepareError(row) {
+  return { ...formatRoom(row), prepareError: row.status === 'WAITING' ? prepareErrors.get(row.id) ?? null : null };
+}
+
 const ROOM_SELECT = `
   SELECT
     r.id,
@@ -177,7 +182,7 @@ async function listRooms(ctx, body = {}) {
   `);
 
   return {
-    rooms: rows.map(formatRoom),
+    rooms: rows.map((row) => (ctx.user.role === 'STUDENT' ? formatRoom(row) : withPrepareError(row))),
     systemActiveSlots: activeSlots,
     maxRunningRooms: maxSlots,
   };
@@ -320,7 +325,7 @@ async function getRoomDetail(ctx, body = {}) {
 
   return {
     room: {
-      ...formatRoom(room),
+      ...(isStudent ? formatRoom(room) : withPrepareError(room)),
       matrixConfig: room.matrix_config ?? [],
       participants,
       pauseHistory: pauseResult.rows.map((p) => ({
@@ -340,6 +345,9 @@ const MAX_ROOMS_PER_BATCH = 5;
 const MAX_CONCURRENT_ROOMS = 5;
 const MAX_STUDENTS_PER_BATCH = 250;
 const MIN_ROOM_GAP_MINUTES = 30;
+
+/** Lỗi sinh đề của phòng chờ: roomId -> { code, shortages }. Scheduler ghi; mất khi khởi động lại nhưng được ghi lại ở lần thử kế tiếp. */
+const prepareErrors = new Map();
 
 function parseDate(value, field) {
   if (typeof value !== 'string' && !(value instanceof Date)) {
@@ -364,7 +372,7 @@ function validateCreatePayload(body) {
   const close = parseDate(body.scheduledCloseAt, 'scheduledCloseAt');
 
   if (start.getTime() <= Date.now()) {
-    throw new RequestError('BAD_REQUEST', { field: 'scheduledStartAt' });
+    throw new RequestError('BAD_REQUEST', { field: 'scheduledStartAt', reason: 'START_IN_PAST' });
   }
 
   if (close <= start) throw new RequestError('BAD_REQUEST', { field: 'scheduledCloseAt' });
@@ -514,6 +522,55 @@ async function validateSchedule(tx, start, close, proposedRoomCount, excludeRoom
   }
 }
 
+/** Một thí sinh chỉ ở trong một phòng thi tại một thời điểm. Gọi khi đang giữ khóa lịch chung. */
+async function assertStudentsFree(tx, studentIds, start, close, excludeRoomIds = []) {
+  const { rows } = await tx.query(
+    `SELECT DISTINCT u.student_no
+     FROM room_participants rp
+     JOIN exam_rooms r ON r.id = rp.room_id
+     JOIN users u ON u.id = rp.user_id
+     WHERE rp.user_id = ANY($1::uuid[])
+       AND rp.status <> 'KICKED'
+       AND r.status IN ('WAITING', 'RUNNING', 'PAUSED')
+       AND r.scheduled_start_at < $3
+       AND r.scheduled_close_at > $2
+       AND NOT (r.id = ANY($4::uuid[]))
+     ORDER BY u.student_no`,
+    [studentIds, start, close, excludeRoomIds],
+  );
+
+  if (rows.length) {
+    throw new RequestError('STUDENT_SCHEDULE_CONFLICT', {
+      studentCodes: rows.map((row) => row.student_no),
+    });
+  }
+}
+
+// Chỉ tài khoản sinh viên đang hoạt động mới xếp được vào phòng
+async function findStudents(db, codes, lock = '') {
+  const { rows: students } = await db.query(
+    `SELECT id, student_no, display_name, email
+     FROM users
+     WHERE lower(student_no) = ANY($1::text[])
+       AND role = 'STUDENT'
+       AND status = 'ACTIVE'
+     ${lock}`,
+    [codes.map((code) => code.toLowerCase())],
+  );
+  const studentByCode = new Map(students.map((student) => [student.student_no.toLowerCase(), student]));
+  return { students, studentByCode, invalidCodes: codes.filter((code) => !studentByCode.has(code.toLowerCase())) };
+}
+
+// Kiểm tra MSSV ngay lúc giảng viên nhập; tạo phòng và thêm thí sinh vẫn tự kiểm tra lại
+async function checkRosterCodes(ctx, body) {
+  const codes = body?.studentCodes;
+  if (!Array.isArray(codes) || codes.length > MAX_STUDENTS_PER_BATCH
+    || codes.some((code) => typeof code !== 'string' || /\p{Cc}/u.test(code))) {
+    throw new RequestError('BAD_REQUEST', { field: 'studentCodes' });
+  }
+  return { invalidCodes: (await findStudents(ctx.db, codes)).invalidCodes };
+}
+
 async function createRoomBatch(ctx, body) {
   if (!['ADMIN', 'TEACHER'].includes(ctx.user.role)) {
     throw new RequestError('FORBIDDEN');
@@ -554,34 +611,10 @@ async function createRoomBatch(ctx, body) {
 
     const studentCodes = input.students.map((s) => s.studentCode);
 
-    let students = [];
-    if (studentCodes.length) {
-      const result = await tx.query(
-        `SELECT id, student_no, display_name, email
-         FROM users
-         WHERE lower(student_no) = ANY($1::text[])
-           AND role = 'STUDENT'
-           AND status = 'ACTIVE'
-         FOR SHARE`,
-        [studentCodes.map((code) => code.toLowerCase())],
-      );
-      students = result.rows;
-    }
+    const { students, studentByCode, invalidCodes } = await findStudents(tx, studentCodes, 'FOR SHARE');
+    if (invalidCodes.length) throw new RequestError('INVALID_STUDENTS', { studentCodes: invalidCodes });
 
-    const studentByCode = new Map(
-      students.map((student) => [student.student_no.toLowerCase(), student]),
-    );
-
-    const invalidStudents = studentCodes.filter(
-      (code) => !studentByCode.has(code.toLowerCase()),
-    );
-
-    if (invalidStudents.length) {
-      throw new RequestError('INVALID_STUDENTS', {
-        studentCodes: invalidStudents,
-      });
-    }
-
+    await assertStudentsFree(tx, students.map((student) => student.id), input.start, input.close);
     await validateSchedule(tx, input.start, input.close, roomCount);
 
     const rooms = [];
@@ -697,7 +730,7 @@ async function updateRoomConfig(ctx, body) {
   const close = parseDate(body.scheduledCloseAt, 'scheduledCloseAt');
 
   if (start.getTime() <= Date.now()) {
-    throw new RequestError('BAD_REQUEST', { field: 'scheduledStartAt' });
+    throw new RequestError('BAD_REQUEST', { field: 'scheduledStartAt', reason: 'START_IN_PAST' });
   }
 
   if (close <= start) {
@@ -804,11 +837,24 @@ async function updateRoomConfig(ctx, body) {
       });
     }
 
+    const { rows: members } = await tx.query(
+      `SELECT user_id
+       FROM room_participants
+       WHERE room_id = ANY($1::uuid[])
+         AND status <> 'KICKED'`,
+      [roomIds],
+    );
+    await assertStudentsFree(tx, members.map((row) => row.user_id), start, close, roomIds);
     await validateSchedule(tx, start, close, roomIds.length, roomIds);
+
+    // Cả đợt dùng chung cấu hình nhưng mỗi phòng giữ số thứ tự riêng trong tên.
+    const isBatch = roomIds.length > 1;
 
     await tx.query(
       `UPDATE exam_rooms
-       SET title = $2,
+       SET title = $2::text || CASE WHEN $12::boolean
+             THEN ' (' || batch_index || '/' || cardinality($1::uuid[]) || ')'
+             ELSE '' END,
            scheduled_start_at = $3,
            scheduled_close_at = $4,
            duration_seconds = $5,
@@ -822,7 +868,7 @@ async function updateRoomConfig(ctx, body) {
        WHERE id = ANY($1::uuid[])`,
       [
         roomIds,
-        title,
+        isBatch ? title.replace(/ \([0-9]+\/[0-9]+\)$/, '') : title,
         start,
         close,
         body.durationSeconds,
@@ -832,6 +878,7 @@ async function updateRoomConfig(ctx, body) {
         body.maxParticipants,
         matrixCheck.totalRequested,
         JSON.stringify(body.matrixConfig),
+        isBatch,
       ],
     );
 
@@ -845,6 +892,8 @@ async function updateRoomConfig(ctx, body) {
     return rows;
   });
 
+  for (const room of updated) prepareErrors.delete(room.id);
+
   await audit(ctx, 'room.edit', {
     entityType: 'exam_room',
     entityId: body.roomId,
@@ -856,10 +905,8 @@ async function updateRoomConfig(ctx, body) {
     roomIds: updated.map((room) => room.id),
   });
 
-  const room = updated.find((item) => item.id === body.roomId) ?? updated[0];
-
   return {
-    room: formatRoom(room),
+    ...await getRoomDetail(ctx, { roomId: body.roomId }),
     rooms: updated.map(formatRoom),
   };
 }
@@ -937,6 +984,8 @@ async function deleteWaitingRoom(ctx, body) {
 
     return roomIds;
   });
+
+  for (const id of deletedRoomIds) prepareErrors.delete(id);
 
   await audit(ctx, 'room.delete', {
     entityType: 'exam_room',
@@ -1081,32 +1130,8 @@ async function addRosterStudents(ctx, body) {
       });
     }
 
-    const { rows: students } = await tx.query(
-      `SELECT id, student_no, display_name, email
-       FROM users
-       WHERE lower(student_no) = ANY($1::text[])
-         AND role = 'STUDENT'
-         AND status = 'ACTIVE'
-       FOR SHARE`,
-      [codes.map((code) => code.toLowerCase())],
-    );
-
-    const studentByCode = new Map(
-      students.map((student) => [
-        student.student_no.toLowerCase(),
-        student,
-      ]),
-    );
-
-    const invalidCodes = codes.filter(
-      (code) => !studentByCode.has(code.toLowerCase()),
-    );
-
-    if (invalidCodes.length) {
-      throw new RequestError('INVALID_STUDENTS', {
-        studentCodes: invalidCodes,
-      });
-    }
+    const { students, studentByCode, invalidCodes } = await findStudents(tx, codes, 'FOR SHARE');
+    if (invalidCodes.length) throw new RequestError('INVALID_STUDENTS', { studentCodes: invalidCodes });
 
     const studentIds = codes.map(
       (code) => studentByCode.get(code.toLowerCase()).id,
@@ -1128,6 +1153,30 @@ async function addRosterStudents(ctx, body) {
         studentCodes: existingMembers.map((row) => row.student_no),
       });
     }
+
+    // Bị xóa sau khi đã sinh đề thì đề đã hủy và không rút lại: thêm lại sẽ làm cả phòng không mở được (FR-21)
+    const { rows: removedAfterDraw } = await tx.query(
+      `SELECT DISTINCT u.student_no
+       FROM room_participants rp
+       JOIN attempts a
+         ON a.room_id = rp.room_id
+        AND a.user_id = rp.user_id
+        AND a.kind = 'EXAM'
+       JOIN users u ON u.id = rp.user_id
+       WHERE rp.room_id = ANY($1::uuid[])
+         AND rp.user_id = ANY($2::uuid[])
+         AND rp.status = 'KICKED'
+       ORDER BY u.student_no`,
+      [roomIds, studentIds],
+    );
+
+    if (removedAfterDraw.length) {
+      throw new RequestError('STUDENT_REMOVED_AFTER_DRAW', {
+        studentCodes: removedAfterDraw.map((row) => row.student_no),
+      });
+    }
+
+    await assertStudentsFree(tx, studentIds, target.scheduled_start_at, target.scheduled_close_at, roomIds);
 
     const assignments = [];
     let remaining = codes.map(
@@ -1406,19 +1455,21 @@ function roomSameOptionSet(left, right) {
   return [...a].every((id) => b.has(id));
 }
 
-async function finalizeRoomAttempts(tx, roomId, roomPassScore) {
+/** Nộp và chấm các bài chưa nộp của phòng. Phải đang giữ khóa dòng của phòng. onlyExpired: chỉ các bài đã hết giờ. */
+async function finalizeRoomAttempts(tx, roomId, roomPassScore, { onlyExpired = false } = {}) {
   const { rows: attempts } = await tx.query(
     `SELECT *
      FROM public.attempts
      WHERE room_id = $1
        AND kind = 'EXAM'
        AND status IN ('READY', 'IN_PROGRESS')
+       AND (NOT $2::boolean OR (status = 'IN_PROGRESS' AND ends_at <= now()))
      ORDER BY id
      FOR UPDATE`,
-    [roomId],
+    [roomId, onlyExpired],
   );
 
-  let submittedCount = 0;
+  const submitted = [];
   let cancelledCount = 0;
 
   for (const attempt of attempts) {
@@ -1527,10 +1578,12 @@ async function finalizeRoomAttempts(tx, roomId, roomPassScore) {
       ],
     );
 
-    submittedCount += rowCount;
+    if (rowCount) {
+      submitted.push({ attemptId: attempt.id, answeredCount, correctCount, totalCount: paper.length, score, passed });
+    }
   }
 
-  return { submittedCount, cancelledCount };
+  return { submitted, submittedCount: submitted.length, cancelledCount };
 }
 
 async function changeRoomStatus(ctx, body) {
@@ -1780,6 +1833,11 @@ register(MSG.ROOM_ROSTER_ADD, {
   handler: addRosterStudents,
 });
 
+register(MSG.ROOM_ROSTER_CHECK, {
+  action: 'room.manage',
+  handler: checkRosterCodes,
+});
+
 register(MSG.ROOM_ROSTER_REMOVE, {
   action: 'room.manage',
   handler: removeRosterStudent,
@@ -1814,4 +1872,6 @@ module.exports = {
   listRooms,
   getRoomDetail,
   formatRoom,
+  finalizeRoomAttempts,
+  prepareErrors,
 };

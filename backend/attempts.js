@@ -141,6 +141,9 @@ async function startAttempt(ctx, payload) {
   assertUuid(roomId);
 
   const result = await ctx.transaction(async (tx) => {
+    // Khóa phòng trước rồi mới khóa bài thi, cùng thứ tự với lưu, nộp bài và điều khiển phòng.
+    await tx.query('SELECT 1 FROM public.exam_rooms WHERE id = $1 FOR UPDATE', [roomId]);
+
     const attempt = await getStudentAttempt(tx, roomId, ctx.user.id, {
       lock: true,
     });
@@ -223,10 +226,7 @@ async function getAttemptState(ctx, payload) {
 
   if (!attempt) notFound();
 
-  if (!['RUNNING', 'PAUSED'].includes(attempt.room_status)) {
-    conflict('ROOM_NOT_AVAILABLE');
-  }
-
+  // Phòng đã kết thúc hoặc đóng vẫn phải trả lời, màn thi dựa vào đó để chuyển sang kết quả.
   if (!['IN_PROGRESS', 'SUBMITTED', 'AUTO_SUBMITTED'].includes(attempt.status)) {
     conflict('ATTEMPT_NOT_STARTED');
   }

@@ -6,6 +6,7 @@ import { UsaBunny } from "@/components/mascot/Mascots";
 import cardStyles from "@/features/student/cards.module.css";
 import tStyles from "@/features/teacher/teacher.module.css";
 import { formatExamError, MSG, sendExamRequest } from "@/lib/examClient";
+import { ROOM_LIMITS } from "@/lib/roomApi";
 import { getSystemOverviewStats, type SystemOverviewStats } from "@/lib/statsApi";
 
 type SettingEntry = {
@@ -19,7 +20,6 @@ type SettingEntry = {
 type SettingsMap = Record<string, SettingEntry>;
 
 const SETTING_LABELS: Record<string, string> = {
-  max_running_rooms: "Số phòng thi đồng thời tối đa (RUNNING + PAUSED)",
   max_students_per_room: "Số thí sinh tối đa mỗi phòng",
   max_students_per_batch: "Số sinh viên tối đa mỗi đợt xếp phòng",
   min_room_gap_minutes: "Khoảng nghỉ tối thiểu giữa hai ca thi (phút)",
@@ -46,7 +46,7 @@ export function AdminDashboardView() {
     try {
       const res = await sendExamRequest<{ settings: SettingsMap }>(MSG.CONFIG_GET, {});
       if (!res.ok || !res.data) {
-        setErrMsg(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
+        setErrMsg(formatExamError(res.error, res.details));
         return;
       }
       setSettings(res.data.settings);
@@ -96,7 +96,7 @@ export function AdminDashboardView() {
           value,
         });
         if (!res.ok || !res.data) {
-          setErrMsg(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
+          setErrMsg(formatExamError(res.error, res.details));
           setSettings(updatedMap);
           return;
         }
@@ -129,7 +129,7 @@ export function AdminDashboardView() {
         },
         {
           label: "Phòng chiếm suất (Đang / Dừng)",
-          value: `${overview.roomsByStatus.RUNNING + overview.roomsByStatus.PAUSED} / 5`,
+          value: `${overview.roomsByStatus.RUNNING + overview.roomsByStatus.PAUSED} / ${ROOM_LIMITS.MAX_CONCURRENT_ROOMS}`,
           bg: "#eaf9f2",
           border: "#aee3cb",
           color: "#1b7850",

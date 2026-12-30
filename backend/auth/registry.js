@@ -7,6 +7,7 @@
  */
 const { MSG, RANGE } = require('../frame');
 const { RequestError } = require('../errors');
+const log = require('../log');
 const { inTransaction } = require('../db');
 const { audit } = require('../audit');
 const { PERMISSIONS } = require('./permissions');
@@ -70,6 +71,9 @@ async function dispatch({ auth, pool, broadcastNotice }, conn, type, body, reply
     reply(type + 1, await handler(ctx, body) ?? {});
   } catch (e) {
     if (!(e instanceof RequestError)) throw e;
+    // Chỉ ghi tên ô và lý do, không ghi giá trị người dùng gửi lên
+    const why = ['field', 'reason', 'detail', 'row'].filter((k) => e.extra?.[k] != null).map((k) => ` ${k}=${e.extra[k]}`).join('');
+    log.warn('REQUEST', `#${conn.connId} 0x${type.toString(16)} ${action} rejected: ${e.code}${why}`);
     if (e.code === 'FORBIDDEN') await auditDenied(ctx, conn, e);
     reply(MSG.ERROR, { code: e.code, ...e.extra });
   }

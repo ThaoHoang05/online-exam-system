@@ -33,6 +33,7 @@ export type ExamBridgeAPI = {
   getServerTime?: () => Promise<number | null>;
   sendRequest: <T = unknown>(type: number, payload: unknown) => Promise<ExamFrameResponse<T>>;
   onPush: (callback: (message: { type: number; payload: unknown }) => void) => () => void;
+  onAuthExpired: (callback: (event: { reason: string }) => void) => () => void;
 };
 
 declare global {
@@ -82,6 +83,7 @@ export const MSG = {
   ATTEMPT_SAVE_ANSWER: 0x64,
   ATTEMPT_SUBMIT: 0x66,
   ATTEMPT_RESULT: 0x68,
+  ROOM_ROSTER_CHECK: 0x6a,
   PRACTICE_OVERVIEW: 0x70,
   PRACTICE_START: 0x72,
   PRACTICE_GET: 0x74,
@@ -132,6 +134,18 @@ export function clearAuthSession(): void {
   }
 }
 
+const FIELD_LABELS: Record<string, string> = {
+  title: "Tên phòng thi",
+  subjectId: "Môn thi",
+  scheduledStartAt: "Thời gian mở phòng",
+  scheduledCloseAt: "Thời gian kết thúc phòng",
+  durationSeconds: "Thời lượng làm bài",
+  drawLeadMinutes: "Thời điểm sinh đề",
+  maxParticipants: "Sức chứa mỗi phòng",
+  students: "Danh sách thí sinh",
+  matrix: "Ma trận đề",
+};
+
 export function formatExamError(code?: string, data?: Record<string, unknown>): string {
   switch (code) {
     case "GATEWAY_NOT_CONNECTED":
@@ -167,6 +181,12 @@ export function formatExamError(code?: string, data?: Record<string, unknown>): 
       return typeof data?.maxConcurrentRooms === "number"
         ? `Quá giới hạn tối đa ${data.maxConcurrentRooms} phòng thi đồng thời (đã tính 30 phút đệm sau mỗi ca).`
         : "Đã vượt giới hạn tối đa 5 phòng thi đồng thời.";
+    case "INVALID_STUDENTS":
+      return `MSSV không tồn tại hoặc tài khoản chưa hoạt động${Array.isArray(data?.studentCodes) ? `: ${data.studentCodes.join(", ")}` : ""}.`;
+    case "STUDENT_SCHEDULE_CONFLICT":
+      return `Thí sinh đã có phòng thi khác trùng giờ${Array.isArray(data?.studentCodes) ? `: ${data.studentCodes.join(", ")}` : ""}.`;
+    case "STUDENT_REMOVED_AFTER_DRAW":
+      return `Không thể thêm lại thí sinh đã xóa sau khi sinh đề${Array.isArray(data?.studentCodes) ? `: ${data.studentCodes.join(", ")}` : ""}.`;
     case "ROOM_NOT_WAITING":
       return "Chỉ thao tác được khi phòng đang ở trạng thái Chờ thi.";
     case "ROOM_NOT_RUNNING":
@@ -182,7 +202,10 @@ export function formatExamError(code?: string, data?: Record<string, unknown>): 
     case "INVALID_ATTEMPT_STATE":
       return "Trạng thái bài thi không hợp lệ.";
     case "ATTEMPT_EXPIRED":
+    case "ATTEMPT_TIME_EXPIRED":
       return "Đã hết thời gian làm bài.";
+    case "ATTEMPT_NOT_IN_PROGRESS":
+      return "Bài thi đã kết thúc, không thể thay đổi đáp án.";
     case "RESULT_NOT_AVAILABLE":
       return "Kết quả bài thi chưa sẵn sàng.";
     case "DUPLICATE_IN_BATCH":
@@ -202,7 +225,9 @@ export function formatExamError(code?: string, data?: Record<string, unknown>): 
     case "NOT_FOUND":
       return "Không tìm thấy dữ liệu yêu cầu.";
     case "OUT_OF_RANGE":
-      return "Giá trị nằm ngoài giới hạn cho phép.";
+      return typeof data?.min === "number"
+        ? `Giá trị phải nằm trong khoảng ${data.min} – ${data.max}.`
+        : "Giá trị nằm ngoài giới hạn cho phép.";
     case "LAST_ADMIN":
       return "Không thể khóa hoặc hạ quyền quản trị viên cuối cùng.";
     case "INSUFFICIENT_QUESTIONS":
@@ -216,6 +241,11 @@ export function formatExamError(code?: string, data?: Record<string, unknown>): 
     case "PRACTICE_SUBMITTED":
       return "Lượt luyện tập này đã nộp, không thể thay đổi.";
     case "BAD_REQUEST":
+      if (data?.reason === "START_IN_PAST") return "Thời gian mở phòng đã qua, hãy chọn giờ sau thời điểm hiện tại.";
+      if (typeof data?.field === "string") {
+        const row = typeof data.row === "number" ? ` (dòng ${data.row})` : "";
+        return `Dữ liệu chưa hợp lệ ở ô "${FIELD_LABELS[data.field.split(".")[0]] ?? data.field}"${row}.`;
+      }
       return "Dữ liệu gửi lên chưa hợp lệ.";
     default:
       return code || "Đã xảy ra lỗi không xác định.";
