@@ -296,8 +296,11 @@ async function getRoomDetail(ctx, body = {}) {
       status: p.status,
       addedSource: p.added_source,
       extraSeconds: p.extra_seconds,
-      online: false,
+      online: Boolean(ctx.isUserOnline?.(p.user_id)),
       savedAnswers: p.saved_answers,
+      attemptStatus: p.attempt_status,
+      submittedAt: p.submitted_at,
+      score: p.score,
       submission: isSubmitted && p.attempt_id
         ? {
             attemptId: p.attempt_id,
