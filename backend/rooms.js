@@ -11,6 +11,7 @@ const { MSG } = require('./frame');
 const { RequestError } = require('./errors');
 const { register } = require('./auth/registry');
 const { audit } = require('./audit');
+const { sealResult, openResult } = require('./result-crypto');
 const { checkMatrix } = require('./question-selector');
 const { assertUuid } = require('./auth/scope');
 
@@ -245,7 +246,10 @@ async function getRoomDetail(ctx, body = {}) {
       a.correct_count,
       a.total_count,
       a.score,
-      a.passed
+      a.passed,
+      a.result_enc,
+      a.result_iv,
+      a.result_tag
     FROM room_participants rp
     JOIN users u ON u.id = rp.user_id
     LEFT JOIN attempts a
@@ -291,6 +295,7 @@ async function getRoomDetail(ctx, body = {}) {
       startedMs !== null && submittedMs !== null && submittedMs >= startedMs
         ? Math.round((submittedMs - startedMs) / 1000)
         : 0;
+    const result = openResult(p.attempt_id, p);
 
     return {
       id: p.id,
@@ -305,7 +310,7 @@ async function getRoomDetail(ctx, body = {}) {
       savedAnswers: p.saved_answers,
       attemptStatus: p.attempt_status,
       submittedAt: p.submitted_at,
-      score: p.score,
+      score: result.score,
       submission: isSubmitted && p.attempt_id
         ? {
             attemptId: p.attempt_id,
@@ -314,10 +319,10 @@ async function getRoomDetail(ctx, body = {}) {
             submittedAt: p.submitted_at,
             durationSeconds,
             answeredCount: Number(p.answered_count ?? 0),
-            correctCount: Number(p.correct_count ?? 0),
+            correctCount: result.correctCount ?? 0,
             totalCount: Number(p.total_count ?? room.question_count ?? 0),
-            score: p.score == null ? 0 : Number(p.score),
-            passed: Boolean(p.passed),
+            score: result.score ?? 0,
+            passed: Boolean(result.passed),
           }
         : null,
     };
@@ -1560,10 +1565,11 @@ async function finalizeRoomAttempts(tx, roomId, roomPassScore, { onlyExpired = f
        SET status = 'AUTO_SUBMITTED',
            submitted_at = now(),
            answered_count = $2,
-           correct_count = $3,
-           total_count = $4,
-           score = $5,
-           passed = $6,
+           total_count = $3,
+           result_enc = $4,
+           result_iv = $5,
+           result_tag = $6,
+           key_version = $7,
            remaining_seconds = 0,
            last_timer_updated_at = now()
        WHERE id = $1
@@ -1571,15 +1577,13 @@ async function finalizeRoomAttempts(tx, roomId, roomPassScore, { onlyExpired = f
       [
         attempt.id,
         answeredCount,
-        correctCount,
         paper.length,
-        score,
-        passed,
+        ...sealResult(attempt.id, { correctCount, score, passed }),
       ],
     );
 
     if (rowCount) {
-      submitted.push({ attemptId: attempt.id, answeredCount, correctCount, totalCount: paper.length, score, passed });
+      submitted.push({ attemptId: attempt.id, answeredCount, totalCount: paper.length });
     }
   }
 

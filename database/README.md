@@ -13,7 +13,7 @@ cd backend && npm ci && cd ..
 cp backend/.env.demo.example .env.demo      # PowerShell: Copy-Item backend/.env.demo.example .env.demo
 ```
 
-Mở `.env.demo`, đổi các mật khẩu, chỉ dùng chữ và số.
+Mở `.env.demo`, đổi các mật khẩu, chỉ dùng chữ và số, và đặt `RESULT_KEY` bằng kết quả của `openssl rand -hex 32`.
 
 **2. Chuẩn bị PostgreSQL**, chọn một trong các cách:
 

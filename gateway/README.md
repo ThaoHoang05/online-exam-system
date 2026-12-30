@@ -232,6 +232,7 @@ Backend có thể trả thêm:
 | `SELF_ACTION` | Admin tự khóa, tự hạ quyền hoặc tự xóa mình |
 | `HAS_HISTORY` | Tài khoản đã có dữ liệu nên không xóa được, chỉ khóa được |
 | `IMPORT_TOO_LARGE` | File nhập quá 1000 dòng |
+| `RESULT_UNREADABLE` | Không giải mã được kết quả thi: sai `RESULT_KEY` hoặc dữ liệu bị sửa |
 | `OUT_OF_RANGE` | Giá trị cấu hình ngoài giới hạn; kèm `min`, `max` |
 | `SERVICE_UNAVAILABLE` | Không nối được CSDL |
 

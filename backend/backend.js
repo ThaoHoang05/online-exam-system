@@ -28,6 +28,7 @@ const { createPool } = require('./db');
 const { createAuth } = require('./auth');
 const registry = require('./auth/registry');
 const { getSettings, loadSettings } = require('./settings');
+const { checkResultKey } = require('./result-crypto');
 const { startRoomScheduler } = require('./room-scheduler');
 // Nạp các file lệnh nghiệp vụ ở đây (mỗi file tự gọi register), ví dụ: require('./rooms');
 require('./attempts');
@@ -183,6 +184,12 @@ async function loadFromDatabase() {
   } catch (e) {
     log.error('DB', `cannot use the database in DATABASE_URL: ${e.message || e.code}`);
     if (e.code === '42P01') log.error('DB', 'Tables are missing. Run: node --env-file=.env backend/scripts/migrate.js');
+    process.exit(1);
+  }
+  try {
+    await checkResultKey(pool);
+  } catch (e) {
+    log.error('CONFIG', `${e.message}. See RESULT_KEY in backend/.env.example`);
     process.exit(1);
   }
 }

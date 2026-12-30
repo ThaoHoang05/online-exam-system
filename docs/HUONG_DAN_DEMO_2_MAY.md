@@ -30,6 +30,7 @@ sudo service postgresql start
 node --env-file=.env.demo backend/scripts/migrate.js     # tạo bảng
 node --env-file=.env.demo backend/scripts/seed.js        # tạo admin
 node --env-file=.env.demo database/seed/run_seed.js      # 10 giảng viên, 200 thí sinh, 2.020 câu hỏi
+node --env-file=.env.demo backend/scripts/encrypt-results.js   # mã hóa điểm của các bài thi mẫu
 ```
 
 > Chỉ chạy `run_seed.js` **một lần**. Chạy lại sẽ đưa các phòng mẫu về trạng thái ban đầu.

@@ -10,13 +10,14 @@ const bcrypt = require('bcrypt');
 const { Pool } = require('pg');
 const { migrate } = require('../scripts/migrate');
 const { seed } = require('../scripts/seed');
+const { sealResult } = require('../result-crypto');
 
 const skip = process.env.DATABASE_URL ? false : 'chua dat DATABASE_URL';
 
-function startBackend(url) {
+function startBackend(url, env = {}) {
   const sock = path.join(os.tmpdir(), `exam-nodb-${process.pid}.sock`);
   const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'backend.js'), '--socket', sock],
-    { env: { ...process.env, DATABASE_URL: url, EXAM_TEST: '' }, encoding: 'utf8', timeout: 8000 });
+    { env: { ...process.env, DATABASE_URL: url, EXAM_TEST: '', ...env }, encoding: 'utf8', timeout: 8000 });
   assert.ok(!fs.existsSync(sock));
   return r;
 }
@@ -101,6 +102,19 @@ test('migrate va seed', { skip }, async (t) => {
     assert.ok(await bcrypt.compare('matkhau1', rows[0].password_hash));
     assert.ok(await bcrypt.compare('banDau123', rows[1].password_hash));
     assert.deepEqual(rows.map((u) => u.must_change_password), [false, true, true, true, true, true]);
+  });
+
+  await t.test('RESULT_KEY thieu, hoac khac khoa da ma hoa du lieu: backend bao loi roi thoat', async () => {
+    process.env.RESULT_KEY = 'ab'.repeat(32);
+    const { rows: [a] } = await pool.query(
+      `INSERT INTO attempts (kind, user_id, status) SELECT 'PRACTICE', id, 'SUBMITTED' FROM users LIMIT 1 RETURNING id`);
+    await pool.query('UPDATE attempts SET result_enc = $2, result_iv = $3, result_tag = $4, key_version = $5 WHERE id = $1',
+      [a.id, ...sealResult(a.id, { correctCount: 1, score: 5, passed: true })]);
+    for (const [key, message] of [['', /must be 64 hex/], ['cd'.repeat(32), /is not the key that encrypted/]]) {
+      const r = startBackend(url, { RESULT_KEY: key });
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, message);
+    }
   });
 
   await t.test('khong noi duoc CSDL: backend bao loi va thoat, khong lo mat khau', () => {

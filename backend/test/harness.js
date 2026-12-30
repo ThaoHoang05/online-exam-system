@@ -23,6 +23,7 @@ const skip = !process.env.DATABASE_URL ? 'chua dat DATABASE_URL'
   : !fs.existsSync(GATEWAY) ? 'chua build gateway/server' : false;
 
 const PW = 'matkhau123';
+const TEST_RESULT_KEY = process.env.RESULT_KEY = 'ab'.repeat(32);   // test cũng mở kết quả trực tiếp từ CSDL
 // Lệnh không bao giờ tồn tại: registry.js không cho đăng ký mã nhỏ hơn 0x10. Qua được cổng đăng nhập thì nhận UNKNOWN_TYPE
 const NO_SUCH_CMD = 0x0a;
 const sha256 = (hex) => crypto.createHash('sha256').update(Buffer.from(hex, 'hex')).digest();
@@ -88,7 +89,7 @@ async function setup(t, env = {}) {
   let backend, gateway;
 
   const run = (cmd, args) => spawn(cmd, args, {
-    stdio: ['ignore', logFd, logFd], env: { ...process.env, DATABASE_URL: url.href, EXAM_TEST: '', ...env },
+    stdio: ['ignore', logFd, logFd], env: { ...process.env, DATABASE_URL: url.href, EXAM_TEST: '', RESULT_KEY: TEST_RESULT_KEY, ...env },
   });
   const stop = async (p) => {
     if (!p || p.exitCode !== null || p.signalCode !== null) return;
