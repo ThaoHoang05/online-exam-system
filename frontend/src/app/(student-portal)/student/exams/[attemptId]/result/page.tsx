@@ -4,11 +4,10 @@ import { ResultView } from "@/features/student/ResultView";
 
 export const metadata = { title: "Kết quả bài thi" };
 
-export default async function Page({ params }: { params: Promise<{ attemptId: string }> }) {
-  const { attemptId } = await params;
+export default function Page({ params }: { params: Promise<{ attemptId: string }> }) {
   return (
     <Suspense fallback={<PageLoading />}>
-      <ResultView mode="exam" targetId={attemptId} />
+      {params.then(({ attemptId }) => <ResultView mode="exam" targetId={attemptId} />)}
     </Suspense>
   );
 }

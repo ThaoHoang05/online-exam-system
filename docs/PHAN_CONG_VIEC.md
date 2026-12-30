@@ -25,10 +25,11 @@ Mỗi việc được giao cho người đã viết phần code đó, đối chi
 
 ### Chặn
 
-- [ ] **N1. Bớt thí sinh sau khi đã sinh đề thì phòng không bao giờ mở** (CV-25)
+- [x] **N1. Bớt thí sinh sau khi đã sinh đề thì phòng không bao giờ mở** (CV-25)
   - Ở đâu: `removeRosterStudent` trong [rooms.js](../backend/rooms.js), bước mở phòng trong [room-scheduler.js](../backend/room-scheduler.js).
   - Vì sao: bài `READY` của người bị bớt vẫn còn, nên số bài lệch với số thí sinh và lần mở phòng nào cũng bị hủy.
   - Xong khi: bớt một người sau khi sinh đề, đến giờ phòng vẫn chuyển sang `RUNNING`.
+  - Đã chốt: người bị bớt từ lúc sinh đề trở đi thì không thêm lại được vào phòng đó (`STUDENT_REMOVED_AFTER_DRAW`). Có test ở [rooms.integration.test.js](../backend/test/rooms.integration.test.js).
 - [ ] **N2. Đổi trạng thái phòng trả thiếu dữ liệu** (CV-32)
   - Ở đâu: `changeRoomStatus` trong [rooms.js](../backend/rooms.js).
   - Hiện tại: giảng viên bấm Tạm dừng, phòng có dừng nhưng màn hình bị sập vì không có `participants`.

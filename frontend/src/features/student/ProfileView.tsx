@@ -74,7 +74,7 @@ export function ProfileView({ security = false }: { security?: boolean }) {
         newPassword,
       });
       if (!res.ok) {
-        setPwError(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
+        setPwError(formatExamError(res.error, res.details));
         return;
       }
       clearAuthSession();

@@ -194,6 +194,7 @@ async function start() {
     stopRoomScheduler = startRoomScheduler({
       pool,
       broadcastNotice,
+      notifyUser: auth.notify,
       log: (m) => log[/failed/.test(m) ? 'error' : 'info']('ROOM', m),
     });
   }

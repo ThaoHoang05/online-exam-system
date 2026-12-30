@@ -192,6 +192,14 @@ export function TeacherRoomsGrid({
                                 Đợt {room.batchIndex ? `· Phòng ${room.batchIndex}` : ""}
                               </span>
                             )}
+                            {room.prepareError && (
+                              <span
+                                className="cute-badge"
+                                style={{ background: "var(--danger-soft)", color: "#a93241", borderColor: "#f2adb6" }}
+                              >
+                                Thiếu câu hỏi
+                              </span>
+                            )}
                             <span
                               className="cute-badge"
                               style={{ background: status.bg, color: status.color, borderColor: status.border }}

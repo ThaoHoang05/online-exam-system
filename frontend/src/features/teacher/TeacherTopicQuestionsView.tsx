@@ -681,9 +681,11 @@ export function TeacherTopicQuestionsView({
                       <button type="button" className={`${styles.smallBtn} ${styles.smallBtnBlue}`} onClick={() => openEditQuestion(q)}>
                         Sửa
                       </button>
-                      <button type="button" className={styles.smallBtn} onClick={() => requestToggleHidden(q)}>
-                        {q.visibility === "HIDDEN" ? "Hiện lại" : "Ẩn"}
-                      </button>
+                      {q.authorId === getAuthSession()?.user.id && (
+                        <button type="button" className={styles.smallBtn} onClick={() => requestToggleHidden(q)}>
+                          {q.visibility === "HIDDEN" ? "Hiện lại" : "Ẩn"}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className={`${styles.smallBtn} ${styles.smallBtnDanger}`}

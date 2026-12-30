@@ -163,7 +163,7 @@ export function AdminUsersView() {
         page,
       });
       if (!res.ok || !res.data) {
-        setErrMsg(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
+        setErrMsg(formatExamError(res.error, res.details));
         return;
       }
       setItems(res.data.items);
@@ -192,7 +192,7 @@ export function AdminUsersView() {
         { loginName: tLogin.trim(), displayName: tName.trim(), email: tEmail.trim() || undefined }
       );
       if (!res.ok || !res.data) {
-        setErrMsg(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
+        setErrMsg(formatExamError(res.error, res.details));
         return;
       }
       notify(
@@ -216,7 +216,7 @@ export function AdminUsersView() {
       role,
     });
     if (!res.ok) {
-      setErrMsg(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
+      setErrMsg(formatExamError(res.error, res.details));
       return;
     }
     if (op === "lock") notify(`Đã khóa tài khoản "${user.loginName}" và thu hồi phiên.`);
@@ -234,7 +234,7 @@ export function AdminUsersView() {
       if (type === "resetPw") {
         const res = await sendExamRequest<{ tempPassword: string }>(MSG.ACCOUNT_RESET_PW, { userId: user.id });
         if (!res.ok || !res.data) {
-          setErrMsg(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
+          setErrMsg(formatExamError(res.error, res.details));
           return;
         }
         setConfirmUserAction(null);
@@ -260,7 +260,7 @@ export function AdminUsersView() {
         errors: unknown[];
       }>(MSG.ACCOUNT_IMPORT_STUDENTS, { csv: csvText, dryRun });
       if (!res.ok || !res.data) {
-        setErrMsg(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
+        setErrMsg(formatExamError(res.error, res.details));
         return;
       }
       setImportResult({

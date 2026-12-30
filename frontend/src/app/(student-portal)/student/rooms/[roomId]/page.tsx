@@ -4,11 +4,10 @@ import { RoomDetailView } from "@/features/student/RoomDetailView";
 
 export const metadata = { title: "Chi tiết phòng thi" };
 
-export default async function Page({ params }: { params: Promise<{ roomId: string }> }) {
-  const { roomId } = await params;
+export default function Page({ params }: { params: Promise<{ roomId: string }> }) {
   return (
     <Suspense fallback={<PageLoading />}>
-      <RoomDetailView roomId={roomId} />
+      {params.then(({ roomId }) => <RoomDetailView roomId={roomId} />)}
     </Suspense>
   );
 }

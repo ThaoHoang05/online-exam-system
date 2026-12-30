@@ -21,7 +21,8 @@ import {
 } from "@/lib/roomApi";
 import { getRoomStats, type RoomStatsResponse } from "@/lib/statsApi";
 import { downloadSampleRosterCsv, parseRosterFile, validateAndMapRows } from "./excelParser";
-import { TeacherRoomForm } from "./TeacherRoomForm";
+import { DIFF_LABELS, TeacherRoomForm } from "./TeacherRoomForm";
+import { UnknownStudentsAlert } from "./UnknownStudentsAlert";
 import styles from "./teacher.module.css";
 
 type RoomTab = "roster" | "monitor" | "results";
@@ -281,6 +282,7 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
 
   async function handleRemoveStudent(userId: string) {
     if (!room || !isWaiting) return;
+    if (!window.confirm("Xóa thí sinh khỏi phòng? Nếu phòng đã sinh đề, bài thi của họ sẽ bị hủy và không thể thêm lại vào phòng này.")) return;
     try {
       await removeRosterStudent(room.id, userId);
       await fetchDetail(true);
@@ -292,9 +294,11 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
 
   async function handleDeleteRoom() {
     if (!room || !isWaiting) return;
+    const target = (room.batchTotal ?? 1) > 1 ? `cả đợt gồm ${room.batchTotal} phòng` : `phòng "${room.title}"`;
+    if (!window.confirm(`Xóa ${target}? Danh sách thí sinh cũng bị xóa và không khôi phục được.`)) return;
     try {
       await deleteWaitingRoom(room.id);
-      router.push("/teacher/rooms");
+      router.push(roomsBasePath);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Không thể xóa phòng thi.");
     }
@@ -306,6 +310,7 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
       notify("Bắt buộc nhập lý do khi chủ động đóng phòng (CV-22).");
       return;
     }
+    if (action === "FINISH" && !window.confirm("Kết thúc ca thi ngay? Mọi bài chưa nộp sẽ được nộp với các đáp án đã lưu và không thể mở lại.")) return;
     setActionBusy(true);
     try {
       const updated = await changeRoomStatus({ roomId: room.id, action, reason: reason?.trim() || undefined });
@@ -445,6 +450,22 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
           </div>
         )}
 
+        {room.prepareError && (
+          <div className={styles.alertWarn} role="alert">
+            <div>
+              <strong>Chưa sinh được đề vì ngân hàng thiếu câu hỏi. Phòng sẽ không mở cho tới khi đủ câu.</strong>
+              <ul style={{ margin: "6px 0 0", paddingLeft: 20 }}>
+                {room.prepareError.shortages.map((s) => (
+                  <li key={`${s.topicName}-${s.difficulty}`}>
+                    {s.topicName} · {DIFF_LABELS[s.difficulty]}: cần {s.needed}, có {s.available}
+                  </li>
+                ))}
+              </ul>
+              Hãy thêm câu hoặc hiện lại câu đang ẩn trong ngân hàng đề thi; hệ thống tự thử lại.
+            </div>
+          </div>
+        )}
+
         {/* TAB 1: THÍ SINH */}
         {activeTab === "roster" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
@@ -509,6 +530,8 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
                     )}
                   </div>
                 )}
+
+                <UnknownStudentsAlert rows={pendingAddRows} fromFile={addSource === "EXCEL"} />
 
                 {pendingAddRows.length > 0 && (
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>

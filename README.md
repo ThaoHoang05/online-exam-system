@@ -73,6 +73,8 @@ node --env-file=.env backend/backend.js     # terminal 1. Demo: đổi .env thà
 ./gateway/server 5500                       # terminal 2
 ```
 
+Demo trên hai máy: xem [hướng dẫn và kịch bản](docs/HUONG_DAN_DEMO_2_MAY.md).
+
 Thử kết nối: chạy `./gateway/client 127.0.0.1 5500` rồi gõ `/ping`.
 
 Tài khoản có sẵn: admin theo `ADMIN_LOGIN` / `ADMIN_PASSWORD` trong file cấu hình; thí sinh `sv01`–`sv05` với mật khẩu `DEMO_PASSWORD`, phải đổi ở lần đăng nhập đầu.

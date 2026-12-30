@@ -61,7 +61,7 @@ export function AuthView({ mode }: { mode: "login" | "register" }) {
       });
 
       if (!res.ok || !res.data) {
-        const extra = res.data as Record<string, unknown> | undefined;
+        const extra = res.details;
         if (res.error === "TEMP_LOCKED" && typeof extra?.lockedUntil === "string") {
           const mins = Math.max(1, Math.ceil((Date.parse(extra.lockedUntil) - Date.now()) / 60000));
           setError(`Nhập sai mật khẩu quá số lần cho phép. Vui lòng thử lại sau khoảng ${mins} phút.`);

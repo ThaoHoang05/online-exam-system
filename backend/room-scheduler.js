@@ -4,6 +4,7 @@ const { inTransaction } = require('./db');
 const { selectQuestionsForPaper } = require('./question-selector');
 const { audit } = require('./audit');
 const { autoSubmitExpiredAttempts } = require('./attempt-expiry-worker');
+const { prepareErrors } = require('./rooms');
 
 const INTERVAL_MS = 1000;
 const SCHEDULE_LOCK = `SELECT pg_advisory_xact_lock(hashtext('online-exam-room-schedule'))`;
@@ -249,7 +250,16 @@ async function prepareRoom(pool, roomId, broadcastNotice, log) {
   return result;
 }
 
-function startRoomScheduler({ pool, broadcastNotice, log = console.log }) {
+/** Phòng không sinh được đề vì thiếu câu: báo chủ phòng một lần, giữ lý do để trang phòng thi hiện tới khi hết lỗi. */
+function reportShortage(room, error, notifyUser, log) {
+  const known = prepareErrors.has(room.id);
+  prepareErrors.set(room.id, { code: error.code, shortages: error.extra?.shortages ?? [] });
+  if (known) return;
+  log(`room scheduler failed for ${room.id}: ${error.code}`);
+  notifyUser?.(room.owner_id, { kind: 'ROOM_PREPARE_FAILED', roomId: room.id, title: room.title });
+}
+
+function startRoomScheduler({ pool, broadcastNotice, notifyUser, log = console.log }) {
   let stopped = false;
   let running = false;
 
@@ -260,7 +270,7 @@ function startRoomScheduler({ pool, broadcastNotice, log = console.log }) {
     try {
       // Tự động nộp các bài đã hết hạn.
       try {
-        await autoSubmitExpiredAttempts(pool, log);
+        await autoSubmitExpiredAttempts(pool, { broadcastNotice, log });
       } catch (error) {
         log(
           `attempt expiry worker failed: `
@@ -269,7 +279,7 @@ function startRoomScheduler({ pool, broadcastNotice, log = console.log }) {
       }
 
       const { rows } = await pool.query(
-        `SELECT id
+        `SELECT id, owner_id, title
          FROM exam_rooms
          WHERE status = 'WAITING'
            AND scheduled_start_at IS NOT NULL
@@ -286,7 +296,12 @@ function startRoomScheduler({ pool, broadcastNotice, log = console.log }) {
 
         try {
           await prepareRoom(pool, room.id, broadcastNotice, log);
+          prepareErrors.delete(room.id);
         } catch (error) {
+          if (error.code === 'INSUFFICIENT_QUESTIONS') {
+            reportShortage(room, error, notifyUser, log);
+            continue;
+          }
           log(
             `room scheduler failed for ${room.id}: `
             + `${error.code || error.message || 'UNKNOWN_ERROR'}`,

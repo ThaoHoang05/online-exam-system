@@ -4,11 +4,10 @@ import { TeacherSubjectDetailView } from "@/features/teacher/TeacherSubjectDetai
 
 export const metadata = { title: "Chi tiết môn học · Giảng viên" };
 
-export default async function Page({ params }: { params: Promise<{ subjectId: string }> }) {
-  const { subjectId } = await params;
+export default function Page({ params }: { params: Promise<{ subjectId: string }> }) {
   return (
     <Suspense fallback={<PageLoading />}>
-      <TeacherSubjectDetailView subjectId={subjectId} />
+      {params.then(({ subjectId }) => <TeacherSubjectDetailView subjectId={subjectId} />)}
     </Suspense>
   );
 }

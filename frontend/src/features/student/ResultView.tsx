@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ChiiBear, SparkleIcon } from "@/components/mascot/Mascots";
+import { ChiiBear } from "@/components/mascot/Mascots";
 import { PageLoading } from "@/components/ui/PageLoading";
 import {
   formatViDateTime,
@@ -80,89 +80,94 @@ export function ResultView({
   const score = result.score ?? 0;
 
   return (
-    <div className={styles.page} style={{ padding: 24 }}>
-      <div className={styles.reviewLayout}>
-        <aside className={styles.reviewLeft}>
-          <Link href={`/student/rooms/${roomId}?tab=result`} className="cute-btn cute-btn-soft" style={{ width: "100%" }}>
-            ← Quay lại phòng thi
-          </Link>
+    <div className={styles.resultPage}>
+      <aside className={styles.resultLeftRail}>
+        <Link href={`/student/rooms/${roomId}?tab=result`} className="cute-btn cute-btn-soft" style={{ width: "100%" }}>
+          ← Quay lại phòng thi
+        </Link>
+        <div className={styles.scoreCard}>
+          <ChiiBear size={68} mood={result.passed ? "cheer" : "study"} />
+          <div className={styles.scoreBig}>
+            <span>{score.toFixed(2)}</span>
+            <span style={{ fontSize: "0.78rem", color: "var(--ink-muted)", fontWeight: 700 }}>/ 10</span>
+          </div>
+          <p className={styles.scoreMetaTitle}>
+            Đúng {result.correctCount} / {result.totalCount} câu
+          </p>
+          <p className={styles.scoreMetaSub}>
+            Đã trả lời: {result.answeredCount} / {result.totalCount}
+            <br />
+            Nộp lúc: {result.submittedAt ? formatViDateTime(new Date(result.submittedAt).toISOString()) : "—"}
+          </p>
+        </div>
+      </aside>
 
-          <div className={styles.scoreCard}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, justifyContent: "center" }}>
-              <SparkleIcon size={16} color="#FFD966" />
-              <ChiiBear size={64} mood={result.passed ? "cheer" : "study"} />
-              <SparkleIcon size={16} color="#79C7E6" />
-            </div>
-            <div style={{ fontSize: "2.1rem", fontWeight: 900, color: result.passed ? "#1d7a52" : "#b93b4b" }}>
-              {score.toFixed(2)} / 10
-            </div>
-            <div style={{ fontWeight: 800, fontSize: "0.96rem" }}>
-              Đúng {result.correctCount} / {result.totalCount} câu
-            </div>
-            <div style={{ fontSize: "0.86rem", color: "var(--ink-muted)", fontWeight: 700 }}>
-              Đã trả lời: {result.answeredCount} / {result.totalCount}
-            </div>
-            <div style={{ fontSize: "0.84rem", color: "var(--ink-muted)", fontWeight: 600 }}>
-              Nộp lúc: {result.submittedAt ? formatViDateTime(new Date(result.submittedAt).toISOString()) : "—"}
+      <div className={styles.resultCenter}>
+        {questions.length === 0 ? (
+          <div className={cardStyles.emptyState}>
+            <ChiiBear size={68} mood="sleepy" />
+            <p style={{ margin: 0, fontWeight: 700 }}>
+              Giảng viên chưa mở xem chi tiết câu hỏi cho phòng thi này.
+            </p>
+          </div>
+        ) : (
+          questions.map((q, qi) => {
+            const picked = answerMap.get(q.id) ?? [];
+            const key = result.answerKeys?.[q.id];
+            const correctIds = key?.optionIds ?? [];
+
+            return (
+              <article key={q.id} id={`review-q-${qi + 1}`} className={styles.reviewCard}>
+                <span className="cute-badge" style={{ alignSelf: "flex-start" }}>
+                  Câu {qi + 1} / {questions.length}
+                </span>
+                <QuestionBlocks blocks={q.contentBlocks as QuestionBlock[]} />
+                <div className={styles.options}>
+                  {q.options.map((opt) => {
+                    const isPicked = picked.includes(opt.id);
+                    const isRight = correctIds.includes(opt.id);
+                    const wrongPick = isPicked && correctIds.length > 0 && !isRight;
+                    const background = isRight ? "#e9faf2" : wrongPick ? "#fdebed" : "#fff";
+                    const borderColor = isRight ? "#6fd3a6" : wrongPick ? "#e78995" : "var(--border)";
+                    return (
+                      <div key={opt.id} className={styles.option} style={{ background, borderColor }}>
+                        <span className={styles.optionKey}>{opt.label}</span>
+                        <span>
+                          <OptionText blocks={opt.content as QuestionBlock[]} />
+                          {isRight && " — đáp án đúng"}
+                          {isPicked && " (bạn chọn)"}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                {key?.explanation && <div className={styles.explainBox}>💡 Giải thích: {key.explanation}</div>}
+              </article>
+            );
+          })
+        )}
+      </div>
+
+      {questions.length > 0 && (
+        <aside className={styles.resultRightRail} aria-label="Danh sách câu hỏi">
+          <div className={styles.sidebar} style={{ position: "static" }}>
+            <h2 style={{ margin: 0, fontSize: "1.12rem", fontWeight: 800 }}>Danh sách câu</h2>
+            <div className={styles.paletteGrid}>
+              {questions.map((q, qi) => (
+                <a
+                  key={q.id}
+                  href={`#review-q-${qi + 1}`}
+                  className={styles.paletteBtn}
+                  style={{ display: "grid", placeItems: "center" }}
+                  aria-label={`Tới câu ${qi + 1}`}
+                >
+                  {qi + 1}
+                </a>
+              ))}
             </div>
           </div>
         </aside>
-
-        <main style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {questions.length === 0 ? (
-            <div className={cardStyles.emptyState}>
-              <ChiiBear size={68} mood="sleepy" />
-              <p style={{ margin: 0, fontWeight: 700 }}>
-                Giảng viên chưa mở xem chi tiết câu hỏi cho phòng thi này.
-              </p>
-            </div>
-          ) : (
-            questions.map((q, qi) => {
-              const picked = answerMap.get(q.id) ?? [];
-              const key = result.answerKeys?.[q.id];
-              const correctIds = key?.optionIds ?? [];
-
-              return (
-                <article key={q.id} id={`review-q-${qi + 1}`} className={styles.questionCard}>
-                  <div className={styles.qHeader}>
-                    <strong>
-                      Câu {qi + 1} / {questions.length}
-                    </strong>
-                  </div>
-                  <div className={styles.qBody}>
-                    <QuestionBlocks blocks={q.contentBlocks as QuestionBlock[]} />
-                  </div>
-                  <div className={styles.optionsList}>
-                    {q.options.map((opt) => {
-                      const isPicked = picked.includes(opt.id);
-                      const isRight = correctIds.includes(opt.id);
-                      const bg = isRight ? "#e9faf2" : isPicked && !isRight ? "#fdebed" : undefined;
-                      const border = isRight ? "#6fd3a6" : isPicked && !isRight ? "#e78995" : undefined;
-                      return (
-                        <div
-                          key={opt.id}
-                          className={styles.optionBtn}
-                          style={{ cursor: "default", background: bg, borderColor: border }}
-                        >
-                          <span className={styles.optLabel}>{opt.label}</span>
-                          <span className={styles.optContent}>
-                            <OptionText blocks={opt.content as QuestionBlock[]} />
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {key?.explanation && (
-                    <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 12, background: "var(--bg-cream)", fontSize: "0.9rem", fontWeight: 600 }}>
-                      <strong>Giải thích:</strong> {key.explanation}
-                    </div>
-                  )}
-                </article>
-              );
-            })
-          )}
-        </main>
-      </div>
+      )}
     </div>
   );
 }

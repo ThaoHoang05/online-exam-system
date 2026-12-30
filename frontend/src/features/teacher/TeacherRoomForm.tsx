@@ -13,6 +13,7 @@ import {
 } from "@/lib/questionBankApi";
 import {
   createRoomBatch,
+  formatViDateTime,
   previewBatchSplit,
   ROOM_LIMITS,
   toDateTimeLocalValue,
@@ -21,9 +22,10 @@ import {
   type RosterImportError,
 } from "@/lib/roomApi";
 import { downloadSampleRosterCsv, parseRosterFile, validateAndMapRows } from "./excelParser";
+import { UnknownStudentsAlert } from "./UnknownStudentsAlert";
 import styles from "./teacher.module.css";
 
-const DIFF_LABELS = { EASY: "Dễ", MEDIUM: "Trung bình", HARD: "Khó" } as const;
+export const DIFF_LABELS = { EASY: "Dễ", MEDIUM: "Trung bình", HARD: "Khó" } as const;
 
 type StudentInputRow = {
   studentCode: string;
@@ -70,10 +72,10 @@ export function TeacherRoomForm({
   const [name, setName] = useState(initialRoom?.title ?? "");
   const [subjectId, setSubjectId] = useState<string>(initialRoom?.subjectId ?? "");
   const [openIso, setOpenIso] = useState(
-    initialRoom?.scheduledStartAt ? toDateTimeLocalValue(initialRoom.scheduledStartAt) : "2026-12-30T09:00"
+    initialRoom?.scheduledStartAt ? toDateTimeLocalValue(initialRoom.scheduledStartAt) : ""
   );
   const [closeIso, setCloseIso] = useState(
-    initialRoom?.scheduledCloseAt ? toDateTimeLocalValue(initialRoom.scheduledCloseAt) : "2026-12-30T10:30"
+    initialRoom?.scheduledCloseAt ? toDateTimeLocalValue(initialRoom.scheduledCloseAt) : ""
   );
   const [durationMin, setDurationMin] = useState(
     initialRoom ? Math.max(5, Math.round(initialRoom.durationSeconds / 60)) : 45
@@ -112,6 +114,12 @@ export function TeacherRoomForm({
     listCatalog("EXAM")
       .then((res) => {
         setSubjects(res.subjects);
+        if (!initialRoom) {
+          // Đặt ở đây vì lúc dựng trang tĩnh chưa có giờ hiện tại; không đè giờ người dùng đã chọn
+          const inOneHour = Date.now() + 3600e3;
+          setOpenIso((v) => v || toDateTimeLocalValue(new Date(inOneHour).toISOString()));
+          setCloseIso((v) => v || toDateTimeLocalValue(new Date(inOneHour + 90 * 60e3).toISOString()));
+        }
         if (!subjectId && res.subjects[0]) {
           setSubjectId(res.subjects[0].id);
         }
@@ -256,6 +264,10 @@ export function TeacherRoomForm({
     const closeDate = new Date(closeIso);
     if (Number.isNaN(openDate.getTime()) || Number.isNaN(closeDate.getTime())) {
       setError("Vui lòng chọn thời gian mở và kết thúc hợp lệ.");
+      return;
+    }
+    if (openDate.getTime() <= Date.now()) {
+      setError(`Thời gian mở phòng đã qua: bạn đang chọn ${formatViDateTime(openDate.toISOString())}.`);
       return;
     }
     if (closeDate.getTime() <= openDate.getTime()) {
@@ -629,6 +641,8 @@ export function TeacherRoomForm({
                 )}
               </div>
             )}
+
+            <UnknownStudentsAlert rows={activeStudentsInput} fromFile={studentSource === "EXCEL"} />
 
             {activeStudentsInput.length > 0 && (
               <div

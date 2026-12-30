@@ -35,7 +35,14 @@ export const ROOM_LIMITS = {
   REALTIME_POLL_MS: 2000,
 } as const;
 
+/** Phòng chờ đã tới giờ sinh đề nhưng ngân hàng thiếu câu; chỉ người quản lý phòng nhận được. */
+export type RoomPrepareError = {
+  code: string;
+  shortages: Array<{ topicName: string; difficulty: "EASY" | "MEDIUM" | "HARD"; needed: number; available: number }>;
+};
+
 export type RoomSummary = {
+  prepareError?: RoomPrepareError | null;
   id: string;
   roomCode: string;
   title: string;
@@ -211,10 +218,9 @@ export type AttemptResultPayload = {
   savedAnswers?: SavedAttemptAnswer[];
 };
 
-function unwrap<T>(res: { ok: boolean; data?: T; error?: string }, fallback: string): T {
+function unwrap<T>(res: { ok: boolean; data?: T; error?: string; details?: Record<string, unknown> }, fallback: string): T {
   if (!res.ok || !res.data) {
-    const extra = res.data as Record<string, unknown> | undefined;
-    throw new Error(res.error ? formatExamError(res.error, extra) : fallback);
+    throw Object.assign(new Error(res.error ? formatExamError(res.error, res.details) : fallback), { code: res.error });
   }
   return res.data;
 }
@@ -321,6 +327,12 @@ export async function addRosterToRoom(payload: {
 }): Promise<RoomMutationResult> {
   const res = await sendExamRequest<RoomMutationResult>(MSG.ROOM_ROSTER_ADD, payload);
   return unwrap(res, "Không thể thêm danh sách thí sinh.");
+}
+
+/** Trả về các MSSV không khớp tài khoản sinh viên đang hoạt động nào. */
+export async function checkRosterCodes(studentCodes: string[]): Promise<string[]> {
+  const res = await sendExamRequest<{ invalidCodes: string[] }>(MSG.ROOM_ROSTER_CHECK, { studentCodes });
+  return unwrap(res, "Không thể kiểm tra MSSV.").invalidCodes;
 }
 
 export async function removeRosterStudent(roomId: string, userId: string): Promise<void> {

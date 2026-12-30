@@ -141,6 +141,7 @@ export function SubjectEditModal({
   }
 
   async function handleDeleteChapter(ch: CatalogChapter) {
+    if (!window.confirm(`Xóa chương "${ch.name}"? Không thể khôi phục.`)) return;
     setBusy(true);
     setError(null);
     try {
@@ -156,6 +157,7 @@ export function SubjectEditModal({
   }
 
   async function handleDeleteTopic(chapterId: string, tp: CatalogTopic) {
+    if (!window.confirm(`Xóa chủ đề "${tp.name}"? Không thể khôi phục.`)) return;
     setBusy(true);
     setError(null);
     try {

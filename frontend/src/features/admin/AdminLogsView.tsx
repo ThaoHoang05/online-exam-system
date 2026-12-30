@@ -20,6 +20,8 @@ type AuditLogRow = {
   details: Record<string, unknown> | null;
 };
 
+const ALL_USERS: DropdownOption<string> = { value: "ALL", label: "Tất cả người dùng", dotColor: "#c9b5ae" };
+
 const RESULT_OPTIONS: DropdownOption<"ALL" | "SUCCESS" | "DENIED" | "FAILURE">[] = [
   { value: "ALL", label: "Mọi kết quả", dotColor: "#c9b5ae" },
   { value: "SUCCESS", label: "Thành công (SUCCESS)", dotColor: "#6fd3a6" },
@@ -35,30 +37,33 @@ export function AdminLogsView() {
 
   const [resultFilter, setResultFilter] = useState<"ALL" | "SUCCESS" | "DENIED" | "FAILURE">("ALL");
   const [userFilter, setUserFilter] = useState("ALL");
-  const [userOptions, setUserOptions] = useState<DropdownOption<string>[]>([
-    { value: "ALL", label: "Tất cả người dùng", dotColor: "#c9b5ae" },
-  ]);
+  const [userOptions, setUserOptions] = useState<DropdownOption<string>[]>([ALL_USERS]);
+  const [userQuery, setUserQuery] = useState("");
   const [actionFilter, setActionFilter] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
 
   useEffect(() => {
-    void sendExamRequest<{ items: Array<{ id: string; loginName: string; displayName: string }> }>(MSG.ACCOUNT_LIST, {
-      q: "",
-      role: null,
-      status: null,
-      page: 1,
-    }).then((res) => {
-      if (!res.ok || !res.data?.items) return;
-      setUserOptions([
-        { value: "ALL", label: "Tất cả người dùng", dotColor: "#c9b5ae" },
-        ...res.data.items.map((u) => ({
-          value: u.id,
-          label: `${u.loginName} (${u.displayName})`,
-        })),
+    let alive = true;
+    // Backend trả 20 người mỗi trang, nên tìm theo từ khóa thay vì tải hết
+    const id = window.setTimeout(async () => {
+      const res = await sendExamRequest<{ items: Array<{ id: string; loginName: string; displayName: string }> }>(
+        MSG.ACCOUNT_LIST,
+        { q: userQuery.trim(), role: null, status: null, page: 1 }
+      );
+      if (!alive || !res.ok || !res.data) return;
+      const found = res.data.items.map((u) => ({ value: u.id, label: `${u.loginName} (${u.displayName})` }));
+      setUserOptions((prev) => [
+        ALL_USERS,
+        ...prev.filter((o) => o.value !== "ALL" && o.value === userFilter && !found.some((f) => f.value === o.value)),
+        ...found,
       ]);
-    });
-  }, []);
+    }, 300);
+    return () => {
+      alive = false;
+      window.clearTimeout(id);
+    };
+  }, [userQuery, userFilter]);
 
   const fetchLogs = useCallback(
     async (cursor?: string | null) => {
@@ -74,7 +79,7 @@ export function AdminLogsView() {
           cursor: cursor || undefined,
         });
         if (!res.ok || !res.data) {
-          setErrMsg(formatExamError(res.error, res.data as Record<string, unknown> | undefined));
+          setErrMsg(formatExamError(res.error, res.details));
           return;
         }
         if (cursor) {
@@ -209,7 +214,15 @@ export function AdminLogsView() {
           <h2 className={cardStyles.sidebarHeading}>Bộ lọc</h2>
 
           <div className={cardStyles.sidebarField}>
-            <span className={cardStyles.sidebarLabel}>Người dùng</span>
+            <label htmlFor="log-user" className={cardStyles.sidebarLabel}>Người dùng</label>
+            <input
+              id="log-user"
+              className={cardStyles.searchInput}
+              maxLength={100}
+              value={userQuery}
+              onChange={(e) => setUserQuery(e.target.value)}
+              placeholder="Tìm tên, MSSV rồi chọn bên dưới"
+            />
             <Dropdown value={userFilter} options={userOptions} onChange={setUserFilter} ariaLabel="Lọc theo người dùng" />
           </div>
 

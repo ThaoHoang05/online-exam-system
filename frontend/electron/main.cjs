@@ -150,6 +150,9 @@ ipcMain.handle("exam:sendRequest", async (_event, message) => {
   }
 });
 
+// Ô chọn ngày giờ hiện theo ngôn ngữ của app: tiếng Việt là 24 giờ, ngày/tháng/năm. Phải đặt trước whenReady.
+app.commandLine.appendSwitch("lang", "vi");
+
 app.whenReady().then(() => {
   createWindow();
 

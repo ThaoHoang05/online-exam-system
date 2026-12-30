@@ -4,11 +4,10 @@ import { PageLoading } from "@/components/ui/PageLoading";
 
 export const metadata = { title: "Làm bài thi" };
 
-export default async function Page({ params }: { params: Promise<{ attemptId: string }> }) {
-  const { attemptId } = await params;
+export default function Page({ params }: { params: Promise<{ attemptId: string }> }) {
   return (
     <Suspense fallback={<PageLoading />}>
-      <ExamWorkspace mode="exam" targetId={attemptId} />
+      {params.then(({ attemptId }) => <ExamWorkspace mode="exam" targetId={attemptId} />)}
     </Suspense>
   );
 }
