@@ -8,6 +8,7 @@ import { Dropdown, type DropdownOption } from "@/features/student/Dropdown";
 import { LEVEL_LABELS, type DifficultyLevel, type QuestionBlock } from "@/features/student/data";
 import cardStyles from "@/features/student/cards.module.css";
 import examStyles from "@/features/student/exam.module.css";
+import { getAuthSession } from "@/lib/examClient";
 import {
   createQuestion,
   deleteQuestion,
@@ -19,6 +20,7 @@ import {
   type CatalogSubject,
   type QuestionItem,
 } from "@/lib/questionBankApi";
+import { QuestionImportModal } from "./QuestionImportModal";
 import styles from "./teacher.module.css";
 import { type QuestionBankKind } from "./teacherData";
 
@@ -67,6 +69,12 @@ export function TeacherTopicQuestionsView({
 
   // Editor (2-6 lựa chọn A-F, hỗ trợ nhiều đáp án đúng)
   const [editorOpen, setEditorOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{
+    type: "hide" | "unhide" | "delete";
+    question: QuestionItem;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [editingItem, setEditingItem] = useState<QuestionItem | null>(null);
   const [qBank, setQBank] = useState<QuestionBankKind>(initialBank);
   const [qLevel, setQLevel] = useState<DifficultyLevel>("MEDIUM");
@@ -272,38 +280,53 @@ export function TeacherTopicQuestionsView({
     }
   }
 
-  async function toggleHidden(q: QuestionItem) {
+  async function executeConfirmedAction() {
+    if (!confirmAction || confirmBusy) return;
+    const { type, question: q } = confirmAction;
+    setConfirmBusy(true);
     try {
-      const nextVis = q.visibility === "HIDDEN" ? "VISIBLE" : "HIDDEN";
-      await setQuestionVisibility(q.id, nextVis);
-      notify(nextVis === "VISIBLE" ? "Đã mở hiển thị lại câu hỏi." : "Đã ẩn câu hỏi khỏi các đợt rút đề mới.");
+      if (type === "delete") {
+        await deleteQuestion(q.id);
+        notify("Đã xóa câu hỏi khỏi ngân hàng đề.");
+      } else {
+        const nextVis = type === "unhide" ? "VISIBLE" : "HIDDEN";
+        await setQuestionVisibility(q.id, nextVis);
+        notify(nextVis === "VISIBLE" ? "Đã mở hiển thị lại câu hỏi." : "Đã ẩn câu hỏi khỏi các đợt rút đề mới.");
+      }
+      setConfirmAction(null);
       await loadAll();
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Không thể đổi trạng thái câu hỏi.");
+      notify(err instanceof Error ? err.message : "Thao tác không thành công.");
+    } finally {
+      setConfirmBusy(false);
     }
   }
 
-  async function handleDeleteQuestion(q: QuestionItem) {
+  function requestToggleHidden(q: QuestionItem) {
+    setConfirmAction({
+      type: q.visibility === "HIDDEN" ? "unhide" : "hide",
+      question: q,
+    });
+  }
+
+  function requestDeleteQuestion(q: QuestionItem) {
     if (q.usedInExam) {
       notify("Câu hỏi đã từng dùng trong bài thi không được xóa hẳn — hãy dùng nút Ẩn.");
       return;
     }
-    try {
-      await deleteQuestion(q.id);
-      notify("Đã xóa câu hỏi khỏi ngân hàng đề.");
-      await loadAll();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Không thể xóa câu hỏi.");
-    }
+    setConfirmAction({ type: "delete", question: q });
   }
 
-  const authorFilterOptions: DropdownOption<string>[] = useMemo(
-    () => [
+  const authorFilterOptions: DropdownOption<string>[] = useMemo(() => {
+    const myId = getAuthSession()?.user?.id;
+    const me = myId ? authors.find((a) => a.id === myId) : undefined;
+    const others = myId ? authors.filter((a) => a.id !== myId) : authors;
+    return [
       { value: "ALL", label: "Tất cả tác giả", dotColor: "#c9b5ae" },
-      ...authors.map((a) => ({ value: a.id, label: a.displayName, dotColor: "#6ec6ea" })),
-    ],
-    [authors]
-  );
+      ...(me ? [{ value: me.id, label: "Tôi", dotColor: "#ff8fae" }] : []),
+      ...others.map((a) => ({ value: a.id, label: a.displayName, dotColor: "#6ec6ea" })),
+    ];
+  }, [authors]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
@@ -347,9 +370,14 @@ export function TeacherTopicQuestionsView({
           ← {subject.name}
         </Link>
 
-        <button type="button" className="cute-btn cute-btn-primary" onClick={openNewQuestion}>
-          + Thêm câu hỏi ({bank === "EXAM" ? "Đề thi" : "Luyện tập"})
-        </button>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <button type="button" className="cute-btn cute-btn-blue" onClick={() => setImportOpen(true)}>
+            Nhập từ Word / PDF
+          </button>
+          <button type="button" className="cute-btn cute-btn-primary" onClick={openNewQuestion}>
+            + Thêm câu hỏi ({bank === "EXAM" ? "Đề thi" : "Luyện tập"})
+          </button>
+        </div>
       </div>
 
       <div>
@@ -386,7 +414,28 @@ export function TeacherTopicQuestionsView({
       {toast && <div className={styles.alertSuccess}>{toast}</div>}
 
       {editorOpen && (
-        <form onSubmit={handleSaveQuestion} className={`${styles.formCard} animate-pop`}>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={editingItem ? "Chỉnh sửa câu hỏi" : "Soạn câu hỏi mới"}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(38, 25, 22, 0.5)",
+            display: "grid",
+            placeItems: "center",
+            zIndex: 90,
+            padding: 16,
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submitting) setEditorOpen(false);
+          }}
+        >
+          <form
+            onSubmit={handleSaveQuestion}
+            className={`${styles.formCard} animate-pop`}
+            style={{ width: "100%", maxWidth: 860, maxHeight: "90dvh", overflowY: "auto" }}
+          >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
             <h2 style={{ margin: 0, fontSize: "1.3rem", fontWeight: 900 }}>
               {editingItem ? `Chỉnh sửa câu hỏi (v${editingItem.version})` : "Soạn câu hỏi mới"}
@@ -541,7 +590,8 @@ export function TeacherTopicQuestionsView({
               {submitting ? "Đang lưu..." : editingItem ? "Lưu cập nhật" : "Thêm vào ngân hàng đề"}
             </button>
           </div>
-        </form>
+          </form>
+        </div>
       )}
 
       <div className={cardStyles.contentLayout}>
@@ -631,13 +681,13 @@ export function TeacherTopicQuestionsView({
                       <button type="button" className={`${styles.smallBtn} ${styles.smallBtnBlue}`} onClick={() => openEditQuestion(q)}>
                         Sửa
                       </button>
-                      <button type="button" className={styles.smallBtn} onClick={() => void toggleHidden(q)}>
+                      <button type="button" className={styles.smallBtn} onClick={() => requestToggleHidden(q)}>
                         {q.visibility === "HIDDEN" ? "Hiện lại" : "Ẩn"}
                       </button>
                       <button
                         type="button"
                         className={`${styles.smallBtn} ${styles.smallBtnDanger}`}
-                        onClick={() => void handleDeleteQuestion(q)}
+                        onClick={() => requestDeleteQuestion(q)}
                       >
                         Xóa
                       </button>
@@ -780,6 +830,83 @@ export function TeacherTopicQuestionsView({
           </div>
         </aside>
       </div>
+      {confirmAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xác nhận thao tác câu hỏi"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(38, 25, 22, 0.5)",
+            display: "grid",
+            placeItems: "center",
+            zIndex: 95,
+            padding: 16,
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !confirmBusy) setConfirmAction(null);
+          }}
+        >
+          <div className={`${styles.formCard} animate-pop`} style={{ maxWidth: 440, width: "100%", textAlign: "center", gap: 14 }}>
+            <div style={{ display: "flex", justifyContent: "center" }}>
+              <ChiiBear size={64} mood={confirmAction.type === "delete" ? "worried" : "study"} />
+            </div>
+            <h2 style={{ margin: 0, fontSize: "1.22rem", fontWeight: 900, color: confirmAction.type === "delete" ? "#9b3342" : "var(--ink)" }}>
+              {confirmAction.type === "delete"
+                ? "Bạn có chắc muốn xóa câu hỏi này?"
+                : confirmAction.type === "hide"
+                  ? "Bạn có chắc muốn ẩn câu hỏi này?"
+                  : "Bạn có chắc muốn hiện lại câu hỏi này?"}
+            </h2>
+            <p style={{ margin: 0, fontSize: "0.94rem", fontWeight: 600, color: "var(--ink-muted)", lineHeight: 1.5 }}>
+              {confirmAction.type === "delete"
+                ? "Câu hỏi sẽ bị xóa vĩnh viễn khỏi ngân hàng đề và không thể khôi phục."
+                : confirmAction.type === "hide"
+                  ? "Câu hỏi sẽ không còn được rút vào các đề thi / lượt luyện tập mới, nhưng lịch sử bài cũ vẫn giữ nguyên."
+                  : "Câu hỏi sẽ hiển thị lại và có thể được rút vào các đợt đề mới."}
+            </p>
+            <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 4 }}>
+              <button
+                type="button"
+                className="cute-btn cute-btn-soft"
+                disabled={confirmBusy}
+                onClick={() => setConfirmAction(null)}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className={confirmAction.type === "delete" ? "cute-btn cute-btn-danger" : "cute-btn cute-btn-primary"}
+                disabled={confirmBusy}
+                onClick={() => void executeConfirmedAction()}
+              >
+                {confirmBusy
+                  ? "Đang xử lý..."
+                  : confirmAction.type === "delete"
+                    ? "Xóa ngay"
+                    : confirmAction.type === "hide"
+                      ? "Xác nhận ẩn"
+                      : "Hiện lại"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {importOpen && (
+        <QuestionImportModal
+          topicId={topicId}
+          topicName={chapterAndTopic.topic.name}
+          initialBank={bank}
+          onClose={() => setImportOpen(false)}
+          onImported={(count) => {
+            setImportOpen(false);
+            notify(`Đã nhập thành công ${count} câu hỏi vào chủ đề!`);
+            void loadAll();
+          }}
+        />
+      )}
     </div>
   );
 }

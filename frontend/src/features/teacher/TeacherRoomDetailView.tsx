@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChiiBear, HachiCat, UsaBunny } from "@/components/mascot/Mascots";
 import cardStyles from "@/features/student/cards.module.css";
@@ -19,6 +19,7 @@ import {
   type RoomDetail,
   type RosterImportError,
 } from "@/lib/roomApi";
+import { getRoomStats, type RoomStatsResponse } from "@/lib/statsApi";
 import { downloadSampleRosterCsv, parseRosterFile, validateAndMapRows } from "./excelParser";
 import { TeacherRoomForm } from "./TeacherRoomForm";
 import styles from "./teacher.module.css";
@@ -82,6 +83,8 @@ function TablePager({
 
 export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const roomsBasePath = pathname.startsWith("/admin") ? "/admin/rooms" : "/teacher/rooms";
   const [room, setRoom] = useState<RoomDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -109,6 +112,8 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
   const [rosterPage, setRosterPage] = useState(1);
   const [monitorPage, setMonitorPage] = useState(1);
   const [resultsPage, setResultsPage] = useState(1);
+  const [roomStats, setRoomStats] = useState<RoomStatsResponse | null>(null);
+  const [statsLoading, setStatsLoading] = useState(false);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -139,6 +144,25 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
   useEffect(() => {
     void fetchDetail(false);
   }, [fetchDetail]);
+
+  useEffect(() => {
+    if (activeTab !== "results" || !room || room.status === "WAITING") return;
+    let alive = true;
+    setStatsLoading(true);
+    getRoomStats(room.id)
+      .then((res) => {
+        if (alive) setRoomStats(res);
+      })
+      .catch(() => {
+        if (alive) setRoomStats(null);
+      })
+      .finally(() => {
+        if (alive) setStatsLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [activeTab, room]);
 
   useRoomsRealtime(() => {
     if (!editing) void fetchDetail(true);
@@ -341,6 +365,12 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
 
   return (
     <div className={cardStyles.detailWrap}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <Link href={roomsBasePath} className="cute-btn cute-btn-soft">
+          ← Quay lại danh sách phòng
+        </Link>
+      </div>
+
       <div className={cardStyles.detailTabs} role="tablist" aria-label="Quản lý phòng thi">
         <button
           type="button"
@@ -543,7 +573,6 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
                         <th>Họ và tên</th>
                         <th>MSSV</th>
                         <th>Email</th>
-                        <th>Nguồn</th>
                         {isWaiting && <th style={{ width: 100, textAlign: "right" }}>Thao tác</th>}
                       </tr>
                     </thead>
@@ -556,7 +585,6 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
                             <td style={{ fontWeight: 800 }}>{st.fullName}</td>
                             <td>{st.studentCode}</td>
                             <td>{st.email}</td>
-                            <td>{st.addedSource}</td>
                             {isWaiting && (
                               <td style={{ textAlign: "right" }}>
                                 <button
@@ -598,17 +626,16 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
                 <div>
                   <div style={{ fontWeight: 800, fontSize: "1.1rem", marginBottom: 4 }}>Phòng đang Chờ thi</div>
                   <div style={{ fontSize: "0.95rem", fontWeight: 600 }}>
-                    Khi bắt đầu, danh sách thí sinh sẽ được chốt và phòng sẽ chiếm 1/5 suất thi hệ thống.
+                    Phòng sẽ <strong>tự động rút đề trước {room.drawLeadMinutes} phút</strong> và tự mở đúng lịch{" "}
+                    <strong>{formatViDateTime(room.scheduledStartAt)}</strong>.
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="cute-btn cute-btn-primary"
-                  disabled={actionBusy || activeStudents.length === 0}
-                  onClick={() => void runStatusAction("START")}
+                <span
+                  className="cute-badge"
+                  style={{ background: "#fff8de", color: "#8f6706", borderColor: "#f3d473", padding: "8px 14px", fontSize: "0.92rem" }}
                 >
-                  Bắt đầu ca thi →
-                </button>
+                  Tự mở theo lịch
+                </span>
               </div>
             )}
 
@@ -749,27 +776,95 @@ export function TeacherRoomDetailView({ roomId }: { roomId: string }) {
           </div>
         )}
 
-        {/* TAB 3: KẾT QUẢ */}
+        {/* TAB 3: KẾT QUẢ & THỐNG KÊ (FR-36 / FR-38) */}
         {activeTab === "results" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             <div className={styles.kpiGrid}>
               <div className={styles.kpiCard}>
                 <p className={styles.kpiLabel}>Đã nộp bài</p>
                 <p className={styles.kpiValue}>
-                  {submissions.length} / {activeStudents.length}
+                  {roomStats?.kpi.submittedCount ?? submissions.length} / {activeStudents.length}
                 </p>
               </div>
               <div className={styles.kpiCard}>
                 <p className={styles.kpiLabel}>Điểm trung bình</p>
-                <p className={styles.kpiValue}>{avgScore.toFixed(2)}</p>
+                <p className={styles.kpiValue} style={{ color: "#1e78a8" }}>
+                  {(roomStats?.kpi.avgScore ?? avgScore).toFixed(2)}
+                </p>
               </div>
               <div className={styles.kpiCard}>
-                <p className={styles.kpiLabel}>Số bài đạt (≥ 5.0)</p>
+                <p className={styles.kpiLabel}>Cao nhất / Thấp nhất</p>
+                <p className={styles.kpiValue}>
+                  {roomStats ? `${roomStats.kpi.maxScore.toFixed(2)} / ${roomStats.kpi.minScore.toFixed(2)}` : "—"}
+                </p>
+              </div>
+              <div className={styles.kpiCard}>
+                <p className={styles.kpiLabel}>Tỷ lệ Đạt</p>
                 <p className={styles.kpiValue} style={{ color: "#1d7a52" }}>
-                  {passCount}
+                  {roomStats ? `${roomStats.kpi.passRatePct}% (${roomStats.kpi.passCount})` : `${passCount}`}
                 </p>
               </div>
             </div>
+
+            {roomStats && roomStats.scoreDistribution.length > 0 && (
+              <div className={styles.previewBox}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <div style={{ fontWeight: 900, fontSize: "1.05rem" }}>Phân bố điểm của phòng (FR-38)</div>
+                  {statsLoading && <span style={{ fontSize: "0.84rem", color: "var(--ink-muted)", fontWeight: 700 }}>Đang cập nhật…</span>}
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {roomStats.scoreDistribution.map((b) => {
+                    const total = Math.max(1, roomStats.kpi.submittedCount);
+                    const pct = Math.round((b.count / total) * 100);
+                    return (
+                      <div key={b.label} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.9rem", fontWeight: 800 }}>
+                          <span>{b.label}</span>
+                          <span>{b.count} bài ({pct}%)</span>
+                        </div>
+                        <div className={styles.barTrack} style={{ height: 14 }}>
+                          <div className={styles.barFill} style={{ width: `${pct}%`, background: b.color }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {roomStats && roomStats.questionStats.length > 0 && (
+              <div className={styles.previewBox}>
+                <div style={{ fontWeight: 900, fontSize: "1.05rem" }}>
+                  Tỷ lệ trả lời đúng từng câu (xếp từ câu khó nhất)
+                </div>
+                <div className={styles.tableWrap}>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr>
+                        <th>Nội dung câu hỏi</th>
+                        <th>Chủ đề</th>
+                        <th>Độ khó</th>
+                        <th style={{ textAlign: "center" }}>Số SV gặp</th>
+                        <th style={{ textAlign: "right" }}>Tỷ lệ đúng</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {roomStats.questionStats.map((q) => (
+                        <tr key={q.questionId}>
+                          <td style={{ maxWidth: 340, fontWeight: 700 }}>{q.preview || "(Câu hỏi)"}</td>
+                          <td>{q.topicName}</td>
+                          <td>{q.difficulty}</td>
+                          <td style={{ textAlign: "center" }}>{q.assignedCount}</td>
+                          <td style={{ textAlign: "right", fontWeight: 900, color: q.correctPct < 50 ? "#b93b4b" : q.correctPct >= 80 ? "#1d7a52" : "#1e78a8" }}>
+                            {q.correctCount}/{q.assignedCount} ({q.correctPct}%)
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
               <button type="button" className="cute-btn cute-btn-blue" onClick={handleExportCsv}>

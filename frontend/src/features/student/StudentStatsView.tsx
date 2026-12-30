@@ -1,54 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChiiBear, HachiCat } from "@/components/mascot/Mascots";
+import { PageLoading } from "@/components/ui/PageLoading";
+import { getStudentStats, type StudentStatsResponse, type TopicAccuracyStat } from "@/lib/statsApi";
 import cardStyles from "./cards.module.css";
 import tStyles from "@/features/teacher/teacher.module.css";
 
-export type ExamScorePoint = {
-  id: string;
-  roomName: string;
-  date: string;
-  score: number;
-  passed: boolean;
-};
-
-export type TopicAccuracyItem = {
-  topicName: string;
-  correctCount: number;
-  totalCount: number;
-};
-
-export type PracticeScorePoint = {
-  id: string;
-  topicName: string;
-  date: string;
-  score: number;
-  totalQuestions: number;
-};
-
-const MOCK_EXAM_HISTORY: ExamScorePoint[] = [
-  { id: "e1", roomName: "Giữa kỳ MMT · Ca 1", date: "10/12", score: 6.5, passed: true },
-  { id: "e2", roomName: "Kiểm tra TCP/UDP", date: "14/12", score: 7.5, passed: true },
-  { id: "e3", roomName: "Thực hành Socket", date: "18/12", score: 4.5, passed: false },
-  { id: "e4", roomName: "Tổng hợp Chương 1–3", date: "22/12", score: 8.0, passed: true },
-  { id: "e5", roomName: "Thi thử cuối kỳ", date: "27/12", score: 8.75, passed: true },
-];
-
-const MOCK_TOPIC_ACCURACY: TopicAccuracyItem[] = [
-  { topicName: "Tổng quan Socket & Giao thức", correctCount: 18, totalCount: 20 },
-  { topicName: "Lập trình TCP (poll / select)", correctCount: 14, totalCount: 20 },
-  { topicName: "Đóng gói Frame & Byte Order", correctCount: 17, totalCount: 20 },
-  { topicName: "Định tuyến & Địa chỉ IP", correctCount: 11, totalCount: 20 },
-  { topicName: "UDP & Xử lý mất gói", correctCount: 15, totalCount: 20 },
-];
-
-const MOCK_PRACTICE_HISTORY: PracticeScorePoint[] = [
-  { id: "p1", topicName: "Socket TCP cơ bản", date: "12/12", score: 7.0, totalQuestions: 10 },
-  { id: "p2", topicName: "Multiplexing poll/select", date: "16/12", score: 8.0, totalQuestions: 15 },
-  { id: "p3", topicName: "Frame nhị phân & JSON", date: "21/12", score: 9.0, totalQuestions: 10 },
-  { id: "p4", topicName: "Tổng ôn Mạng máy tính", date: "26/12", score: 8.5, totalQuestions: 20 },
-];
+function shortDate(iso: string | null): string {
+  if (!iso) return "--";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "--";
+  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
 
 function ScoreLineChart({
   points,
@@ -112,17 +76,101 @@ function ScoreLineChart({
   );
 }
 
+function TopicAccuracyList({ items }: { items: TopicAccuracyStat[] }) {
+  if (items.length === 0) {
+    return (
+      <p style={{ margin: 0, color: "var(--ink-muted)", fontWeight: 700, fontSize: "0.94rem" }}>
+        Chưa có dữ liệu trả lời theo chủ đề.
+      </p>
+    );
+  }
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {items.map((t) => {
+        const color = t.accuracyPct >= 80 ? "#5cc696" : t.accuracyPct >= 60 ? "#57add9" : "#f0838f";
+        return (
+          <div key={t.topicId} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.94rem", fontWeight: 800, gap: 12 }}>
+              <span>
+                {t.topicName}{" "}
+                <span style={{ color: "var(--ink-muted)", fontSize: "0.82rem", fontWeight: 700 }}>
+                  ({t.subjectName})
+                </span>
+              </span>
+              <span style={{ whiteSpace: "nowrap" }}>
+                {t.correctCount}/{t.totalCount} câu ({t.accuracyPct}%)
+              </span>
+            </div>
+            <div className={tStyles.barTrack} style={{ height: 14 }}>
+              <div className={tStyles.barFill} style={{ width: `${t.accuracyPct}%`, background: color }} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function StudentStatsView() {
   const [tab, setTab] = useState<"EXAM" | "PRACTICE">("EXAM");
+  const [subjectFilter, setSubjectFilter] = useState<string>("ALL");
+  const [stats, setStats] = useState<StudentStatsResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const avgExam =
-    MOCK_EXAM_HISTORY.reduce((s, x) => s + x.score, 0) / Math.max(1, MOCK_EXAM_HISTORY.length);
-  const maxExam = Math.max(...MOCK_EXAM_HISTORY.map((x) => x.score));
-  const passCount = MOCK_EXAM_HISTORY.filter((x) => x.passed).length;
-  const passRate = Math.round((passCount / Math.max(1, MOCK_EXAM_HISTORY.length)) * 100);
+  const loadStats = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await getStudentStats();
+      setStats(data);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Không thể tải thống kê cá nhân.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const avgPractice =
-    MOCK_PRACTICE_HISTORY.reduce((s, x) => s + x.score, 0) / Math.max(1, MOCK_PRACTICE_HISTORY.length);
+  useEffect(() => {
+    void loadStats();
+  }, [loadStats]);
+
+  const subjectOptions = useMemo(() => {
+    if (!stats) return [];
+    const map = new Map<string, string>();
+    const list = tab === "EXAM" ? stats.exam.timeline : stats.practice.timeline;
+    for (const item of list) {
+      if (item.subjectId) map.set(item.subjectId, item.subjectName);
+    }
+    return [...map.entries()];
+  }, [stats, tab]);
+
+  if (loading) return <PageLoading />;
+
+  if (error || !stats) {
+    return (
+      <div className={cardStyles.emptyState} role="alert">
+        <ChiiBear size={72} mood="worried" />
+        <p style={{ margin: 0, fontWeight: 700, color: "#9b3342" }}>{error || "Không thể tải thống kê."}</p>
+        <button type="button" className="cute-btn cute-btn-blue" onClick={() => void loadStats()}>
+          Thử lại
+        </button>
+      </div>
+    );
+  }
+
+  const filteredExam = stats.exam.timeline.filter((x) => subjectFilter === "ALL" || x.subjectId === subjectFilter);
+  const filteredExamTopics = stats.exam.topicAccuracy.filter((x) => subjectFilter === "ALL" || x.subjectId === subjectFilter);
+  const examScores = filteredExam.map((x) => x.score);
+  const examPassCount = filteredExam.filter((x) => x.passed).length;
+  const examAvg = examScores.length ? examScores.reduce((s, x) => s + x, 0) / examScores.length : 0;
+  const examMax = examScores.length ? Math.max(...examScores) : 0;
+  const examPassRate = filteredExam.length ? Math.round((examPassCount / filteredExam.length) * 100) : 0;
+
+  const filteredPractice = stats.practice.timeline.filter((x) => subjectFilter === "ALL" || x.subjectId === subjectFilter);
+  const filteredPracticeTopics = stats.practice.topicAccuracy.filter((x) => subjectFilter === "ALL" || x.subjectId === subjectFilter);
+  const practiceScores = filteredPractice.map((x) => x.score);
+  const practiceAvg = practiceScores.length ? practiceScores.reduce((s, x) => s + x, 0) / practiceScores.length : 0;
 
   return (
     <div className={cardStyles.page}>
@@ -130,113 +178,145 @@ export function StudentStatsView() {
         <div>
           <h1 className={cardStyles.pageTitle}>Thống kê kết quả cá nhân</h1>
           <p style={{ margin: "4px 0 0", color: "var(--ink-muted)", fontWeight: 700, fontSize: "0.94rem" }}>
-            Theo dõi điểm qua các lần thi và tỷ lệ đúng theo chủ đề (dữ liệu mẫu chờ nối CV-29/CV-35)
+            Dữ liệu trực tiếp từ các bài đã nộp (phòng thi đã kết thúc tách riêng khỏi Luyện tập).
           </p>
         </div>
         {tab === "EXAM" ? <ChiiBear size={54} mood="cheer" /> : <HachiCat size={54} />}
       </div>
 
-      {/* Tách riêng Thi chính thức & Luyện tập theo FR-38 */}
-      <div className={cardStyles.detailTabs} role="tablist" aria-label="Loại thống kê">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "EXAM"}
-          onClick={() => setTab("EXAM")}
-          className={`${cardStyles.detailTab} ${tab === "EXAM" ? cardStyles.detailTabActive : ""}`}
-        >
-          Thi chính thức ({MOCK_EXAM_HISTORY.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "PRACTICE"}
-          onClick={() => setTab("PRACTICE")}
-          className={`${cardStyles.detailTab} ${cardStyles.detailTabBlue} ${tab === "PRACTICE" ? cardStyles.detailTabActiveBlue : ""}`}
-        >
-          Luyện tập ({MOCK_PRACTICE_HISTORY.length})
-        </button>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+        <div className={cardStyles.detailTabs} role="tablist" aria-label="Loại thống kê">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "EXAM"}
+            onClick={() => {
+              setTab("EXAM");
+              setSubjectFilter("ALL");
+            }}
+            className={`${cardStyles.detailTab} ${tab === "EXAM" ? cardStyles.detailTabActive : ""}`}
+          >
+            Thi chính thức ({stats.exam.kpi.attemptCount})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "PRACTICE"}
+            onClick={() => {
+              setTab("PRACTICE");
+              setSubjectFilter("ALL");
+            }}
+            className={`${cardStyles.detailTab} ${cardStyles.detailTabBlue} ${tab === "PRACTICE" ? cardStyles.detailTabActiveBlue : ""}`}
+          >
+            Luyện tập ({stats.practice.kpi.attemptCount})
+          </button>
+        </div>
+
+        {subjectOptions.length > 0 && (
+          <select
+            className={tStyles.select}
+            style={{ minWidth: 200 }}
+            value={subjectFilter}
+            onChange={(e) => setSubjectFilter(e.target.value)}
+            aria-label="Lọc theo môn học"
+          >
+            <option value="ALL">Tất cả môn học</option>
+            {subjectOptions.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {tab === "EXAM" ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          <div className={tStyles.kpiGrid}>
-            <div className={tStyles.kpiCard}>
-              <p className={tStyles.kpiLabel}>Bài thi đã công bố</p>
-              <p className={tStyles.kpiValue}>{MOCK_EXAM_HISTORY.length}</p>
-            </div>
-            <div className={tStyles.kpiCard}>
-              <p className={tStyles.kpiLabel}>Điểm trung bình</p>
-              <p className={tStyles.kpiValue} style={{ color: "#1e78a8" }}>{avgExam.toFixed(2)} / 10</p>
-            </div>
-            <div className={tStyles.kpiCard}>
-              <p className={tStyles.kpiLabel}>Điểm cao nhất</p>
-              <p className={tStyles.kpiValue} style={{ color: "#1d7a52" }}>{maxExam.toFixed(2)}</p>
-            </div>
-            <div className={tStyles.kpiCard}>
-              <p className={tStyles.kpiLabel}>Tỷ lệ Đạt</p>
-              <p className={tStyles.kpiValue} style={{ color: "#1d7a52" }}>{passRate}%</p>
-            </div>
+        filteredExam.length === 0 ? (
+          <div className={cardStyles.emptyState}>
+            <ChiiBear size={68} mood="sleepy" />
+            <p style={{ margin: 0, fontWeight: 700 }}>
+              Chưa có bài thi chính thức nào được công bố điểm.
+            </p>
           </div>
-
-          <section className={tStyles.formCard}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-              <h2 style={{ margin: 0, fontSize: "1.18rem", fontWeight: 900 }}>
-                Biểu đồ đường: Điểm qua các lần thi
-              </h2>
-              <span className="cute-badge" style={{ background: "var(--pink-soft)", color: "var(--pink-dark)", borderColor: "#f7c7d5" }}>
-                FR-38 · Thi chính thức
-              </span>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            <div className={tStyles.kpiGrid}>
+              <div className={tStyles.kpiCard}>
+                <p className={tStyles.kpiLabel}>Bài thi đã công bố</p>
+                <p className={tStyles.kpiValue}>{filteredExam.length}</p>
+              </div>
+              <div className={tStyles.kpiCard}>
+                <p className={tStyles.kpiLabel}>Điểm trung bình</p>
+                <p className={tStyles.kpiValue} style={{ color: "#1e78a8" }}>
+                  {examAvg.toFixed(2)} / 10
+                </p>
+              </div>
+              <div className={tStyles.kpiCard}>
+                <p className={tStyles.kpiLabel}>Điểm cao nhất</p>
+                <p className={tStyles.kpiValue} style={{ color: "#1d7a52" }}>
+                  {examMax.toFixed(2)}
+                </p>
+              </div>
+              <div className={tStyles.kpiCard}>
+                <p className={tStyles.kpiLabel}>Tỷ lệ Đạt</p>
+                <p className={tStyles.kpiValue} style={{ color: "#1d7a52" }}>
+                  {examPassRate}%
+                </p>
+              </div>
             </div>
 
-            <ScoreLineChart
-              points={MOCK_EXAM_HISTORY.map((e) => ({ label: e.date, subLabel: e.roomName, score: e.score }))}
-              strokeColor="#e86f8c"
-              fillColor="#ffd3df"
-            />
-          </section>
+            <section className={tStyles.formCard}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                <h2 style={{ margin: 0, fontSize: "1.18rem", fontWeight: 900 }}>
+                  Biểu đồ đường: Điểm qua các lần thi
+                </h2>
+                <span className="cute-badge" style={{ background: "var(--pink-soft)", color: "var(--pink-dark)", borderColor: "#f7c7d5" }}>
+                  FR-38 · Thi chính thức
+                </span>
+              </div>
+              <ScoreLineChart
+                points={filteredExam.map((e) => ({
+                  label: shortDate(e.submittedAt),
+                  subLabel: e.roomTitle,
+                  score: e.score,
+                }))}
+                strokeColor="#e86f8c"
+                fillColor="#ffd3df"
+              />
+            </section>
 
-          <section className={tStyles.formCard}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-              <h2 style={{ margin: 0, fontSize: "1.18rem", fontWeight: 900 }}>
-                Biểu đồ cột: Tỷ lệ câu đúng theo chủ đề
-              </h2>
-              <span className="cute-badge" style={{ background: "var(--blue-soft)", color: "#165d84", borderColor: "#9fd4e8" }}>
-                Theo chủ đề
-              </span>
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              {MOCK_TOPIC_ACCURACY.map((t) => {
-                const pct = Math.round((t.correctCount / Math.max(1, t.totalCount)) * 100);
-                const color = pct >= 80 ? "#5cc696" : pct >= 60 ? "#57add9" : "#f0838f";
-                return (
-                  <div key={t.topicName} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.94rem", fontWeight: 800 }}>
-                      <span>{t.topicName}</span>
-                      <span>
-                        {t.correctCount}/{t.totalCount} câu ({pct}%)
-                      </span>
-                    </div>
-                    <div className={tStyles.barTrack} style={{ height: 14 }}>
-                      <div className={tStyles.barFill} style={{ width: `${pct}%`, background: color }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+            <section className={tStyles.formCard}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                <h2 style={{ margin: 0, fontSize: "1.18rem", fontWeight: 900 }}>
+                  Biểu đồ cột: Tỷ lệ câu đúng theo chủ đề
+                </h2>
+                <span className="cute-badge" style={{ background: "var(--blue-soft)", color: "#165d84", borderColor: "#9fd4e8" }}>
+                  Theo chủ đề
+                </span>
+              </div>
+              <TopicAccuracyList items={filteredExamTopics} />
+            </section>
+          </div>
+        )
+      ) : filteredPractice.length === 0 ? (
+        <div className={cardStyles.emptyState}>
+          <HachiCat size={68} />
+          <p style={{ margin: 0, fontWeight: 700 }}>
+            Bạn chưa nộp lượt luyện tập nào.
+          </p>
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
           <div className={tStyles.kpiGrid}>
             <div className={tStyles.kpiCard}>
               <p className={tStyles.kpiLabel}>Lượt luyện tập đã nộp</p>
-              <p className={tStyles.kpiValue}>{MOCK_PRACTICE_HISTORY.length}</p>
+              <p className={tStyles.kpiValue}>{filteredPractice.length}</p>
             </div>
             <div className={tStyles.kpiCard}>
               <p className={tStyles.kpiLabel}>Điểm trung bình luyện tập</p>
-              <p className={tStyles.kpiValue} style={{ color: "#1e78a8" }}>{avgPractice.toFixed(2)} / 10</p>
+              <p className={tStyles.kpiValue} style={{ color: "#1e78a8" }}>
+                {practiceAvg.toFixed(2)} / 10
+              </p>
             </div>
           </div>
 
@@ -249,12 +329,22 @@ export function StudentStatsView() {
                 Tách riêng khỏi kết quả thi
               </span>
             </div>
-
             <ScoreLineChart
-              points={MOCK_PRACTICE_HISTORY.map((p) => ({ label: p.date, subLabel: p.topicName, score: p.score }))}
+              points={filteredPractice.map((p) => ({
+                label: shortDate(p.submittedAt),
+                subLabel: p.title,
+                score: p.score,
+              }))}
               strokeColor="#2f96cc"
-              fillColor="#b8e4f7"
+              fillColor="#bce5f8"
             />
+          </section>
+
+          <section className={tStyles.formCard}>
+            <h2 style={{ margin: 0, fontSize: "1.18rem", fontWeight: 900 }}>
+              Tỷ lệ câu đúng theo chủ đề (Luyện tập)
+            </h2>
+            <TopicAccuracyList items={filteredPracticeTopics} />
           </section>
         </div>
       )}

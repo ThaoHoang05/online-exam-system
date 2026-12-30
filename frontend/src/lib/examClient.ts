@@ -15,7 +15,6 @@ export type AuthUser = {
 };
 
 export type AuthSession = {
-  token: string;
   mustChangePassword: boolean;
   user: AuthUser;
 };
@@ -24,11 +23,14 @@ export type ExamFrameResponse<T = unknown> = {
   ok: boolean;
   data?: T;
   error?: string;
+  /** Phần kèm theo mã lỗi, ví dụ { needed, available } */
+  details?: Record<string, unknown>;
 };
 
 export type ExamBridgeAPI = {
   runtime: "electron";
   getGatewayConfig: () => Promise<{ host: string; port: number }>;
+  getServerTime?: () => Promise<number | null>;
   sendRequest: <T = unknown>(type: number, payload: unknown) => Promise<ExamFrameResponse<T>>;
   onPush: (callback: (message: { type: number; payload: unknown }) => void) => () => void;
 };
@@ -80,6 +82,13 @@ export const MSG = {
   ATTEMPT_SAVE_ANSWER: 0x64,
   ATTEMPT_SUBMIT: 0x66,
   ATTEMPT_RESULT: 0x68,
+  PRACTICE_OVERVIEW: 0x70,
+  PRACTICE_START: 0x72,
+  PRACTICE_GET: 0x74,
+  PRACTICE_SAVE_ANSWER: 0x76,
+  PRACTICE_SUBMIT: 0x78,
+  STATS_STUDENT: 0x7a,
+  STATS_ROOM: 0x7c,
 } as const;
 
 export function isElectronRuntime(): boolean {
@@ -147,8 +156,41 @@ export function formatExamError(code?: string, data?: Record<string, unknown>): 
       }
       return "Bạn không có quyền thực hiện thao tác này.";
     }
+    case "INVALID_CREDENTIALS":
     case "BAD_CREDENTIALS":
       return "Tên đăng nhập hoặc mật khẩu không đúng.";
+    case "SERVICE_UNAVAILABLE":
+      return "Dịch vụ tạm thời gián đoạn, vui lòng thử lại sau giây lát.";
+    case "SCHEDULE_CONFLICT":
+      return "Lịch phòng thi bị xung đột với ca thi khác.";
+    case "ROOM_CAPACITY_EXCEEDED":
+      return typeof data?.maxConcurrentRooms === "number"
+        ? `Quá giới hạn tối đa ${data.maxConcurrentRooms} phòng thi đồng thời (đã tính 30 phút đệm sau mỗi ca).`
+        : "Đã vượt giới hạn tối đa 5 phòng thi đồng thời.";
+    case "ROOM_NOT_WAITING":
+      return "Chỉ thao tác được khi phòng đang ở trạng thái Chờ thi.";
+    case "ROOM_NOT_RUNNING":
+      return "Phòng thi hiện không ở trạng thái Đang thi.";
+    case "ROOM_PAUSED":
+      return "Phòng thi đang tạm dừng, chưa thể thao tác lúc này.";
+    case "ROOM_CLOSED":
+      return "Phòng thi đã đóng.";
+    case "ROOM_HAS_DATA":
+      return "Phòng đã có dữ liệu thi nên không thể xóa vật lý.";
+    case "INVALID_ROOM_STATUS":
+      return "Trạng thái phòng thi không phù hợp cho thao tác này.";
+    case "INVALID_ATTEMPT_STATE":
+      return "Trạng thái bài thi không hợp lệ.";
+    case "ATTEMPT_EXPIRED":
+      return "Đã hết thời gian làm bài.";
+    case "RESULT_NOT_AVAILABLE":
+      return "Kết quả bài thi chưa sẵn sàng.";
+    case "DUPLICATE_IN_BATCH":
+      return "Danh sách có MSSV bị trùng lặp.";
+    case "STUDENT_NOT_FOUND":
+      return "Có MSSV không tồn tại trong hệ thống.";
+    case "REASON_REQUIRED":
+      return "Bắt buộc nhập lý do cho thao tác này.";
     case "ACCOUNT_LOCKED":
       return "Tài khoản đã bị khóa, vui lòng liên hệ quản trị viên.";
     case "ACCOUNT_DISABLED":
@@ -163,6 +205,16 @@ export function formatExamError(code?: string, data?: Record<string, unknown>): 
       return "Giá trị nằm ngoài giới hạn cho phép.";
     case "LAST_ADMIN":
       return "Không thể khóa hoặc hạ quyền quản trị viên cuối cùng.";
+    case "INSUFFICIENT_QUESTIONS":
+      return typeof data?.available === "number"
+        ? `Không đủ câu hỏi: cần ${data.needed}, hiện có ${data.available}.`
+        : "Ngân hàng không đủ câu hỏi cho lựa chọn này.";
+    case "PRACTICE_DISABLED":
+      return "Chế độ luyện tập đang tạm tắt.";
+    case "PRACTICE_IN_PROGRESS":
+      return "Bạn còn một lượt luyện tập đang dở, hãy làm tiếp hoặc nộp lượt đó trước.";
+    case "PRACTICE_SUBMITTED":
+      return "Lượt luyện tập này đã nộp, không thể thay đổi.";
     case "BAD_REQUEST":
       return "Dữ liệu gửi lên chưa hợp lệ.";
     default:

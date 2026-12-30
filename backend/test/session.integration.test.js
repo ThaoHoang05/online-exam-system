@@ -5,10 +5,9 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { MSG } = require('../frame');
 const { createAuth } = require('../auth');
-const { setup, skip, expectError, sha256, sleep, PW } = require('./harness');
+const { setup, skip, expectError, sha256, sleep, PW, NO_SUCH_CMD: CMD } = require('./harness');
 
 const IDLE_S = 3;
-const CMD = 0x30;   // lệnh bất kỳ cần đăng nhập; được qua cổng thì nhận UNKNOWN_TYPE
 
 test('phien: mot phien moi tai khoan, noi lai, het han', { skip, concurrency: true }, async (t) => {
   const { db, one, connect, secrets, addUser, startExam, expectLogin, readLogs, restartBackend } =

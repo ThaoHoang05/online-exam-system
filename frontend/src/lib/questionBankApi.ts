@@ -125,6 +125,7 @@ export async function manageCatalog(payload: {
   parentId?: string | null;
   topicId?: string;
   name?: string;
+  sortOrder?: number;
 }): Promise<void> {
   const res = await sendExamRequest(MSG.CATALOG_MANAGE, payload);
   unwrap(res, "Thao tác danh mục thất bại.");
@@ -172,8 +173,15 @@ export async function createQuestionsBatch(
     explanation?: string;
   }>
 ): Promise<number> {
-  const res = await sendExamRequest<{ createdCount: number }>(MSG.QUESTION_CREATE, { items });
-  return unwrap(res, "Nhập file câu hỏi thất bại.").createdCount;
+  // Backend giới hạn tối đa 200 câu/lần (MAX_BATCH_CREATE)
+  const CHUNK_SIZE = 200;
+  let total = 0;
+  for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+    const chunk = items.slice(i, i + CHUNK_SIZE);
+    const res = await sendExamRequest<{ createdCount: number }>(MSG.QUESTION_CREATE, { items: chunk });
+    total += unwrap(res, "Nhập file câu hỏi thất bại.").createdCount;
+  }
+  return total;
 }
 
 export async function updateQuestion(payload: {

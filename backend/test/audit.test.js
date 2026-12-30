@@ -4,12 +4,13 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const { audit } = require('../audit');
+const log = require('../log');
 
 const capture = async (t, query, ...args) => {
-  const err = t.mock.method(console, 'error', () => {});
+  const err = t.mock.method(log, 'error', () => {});
   await audit({ db: { query }, user: null, ip: null }, ...args);
   err.mock.restore();
-  return err.mock.calls.map((c) => c.arguments.join(' '));
+  return err.mock.calls.map((c) => c.arguments[1]);
 };
 
 test('audit: che bi mat o moi cap; ghi loi thi khong nem va khong in details', async (t) => {

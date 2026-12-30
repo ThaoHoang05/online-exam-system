@@ -1,25 +1,39 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChiiBear, HachiCat } from "@/components/mascot/Mascots";
-import { isElectronRuntime, MSG, sendExamRequest } from "@/lib/examClient";
-import { getAttemptTimerState, useRoomsRealtime } from "@/lib/roomApi";
-import { LEVEL_LABELS, PRACTICE_SUBJECTS, SAMPLE_EXAM_QUESTIONS, STUDENT_ROOMS } from "./data";
+import { PageLoading } from "@/components/ui/PageLoading";
+import { isElectronRuntime } from "@/lib/examClient";
+import {
+  getAttemptTimerState,
+  getRoomDetail,
+  saveAttemptAnswer,
+  startOrResumeAttempt,
+  submitExamAttempt,
+  useRoomsRealtime,
+  type AttemptTimerSnapshot,
+  type ExamPaperQuestion,
+} from "@/lib/roomApi";
+import type { QuestionBlock } from "./data";
+import { OptionText, QuestionBlocks } from "./QuestionBlocks";
+import cardStyles from "./cards.module.css";
 import styles from "./exam.module.css";
 
-type SaveState = "idle" | "saving" | "saved" | "retry";
+const RETRY_MS = 3000;
+
+type SaveState = "idle" | "saving" | "saved" | "failed";
 
 type AnswerRecord = {
-  /** Committed option IDs (sorted) or numeric string */
   savedIds: string[];
-  draftIds: string[];
-  numericDraft: string;
-  numericSaved: string;
   flagged: boolean;
   seq: number;
-  saveState: SaveState;
+  state: SaveState;
 };
+
+const EMPTY_ANS: AnswerRecord = { savedIds: [], flagged: false, seq: 0, state: "idle" };
+const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 function formatClock(totalSeconds: number) {
   const s = Math.max(0, Math.floor(totalSeconds));
@@ -29,48 +43,139 @@ function formatClock(totalSeconds: number) {
 }
 
 export function ExamWorkspace({
-  mode,
   targetId,
 }: {
   mode: "exam" | "practice";
   targetId: string;
 }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const roomId = targetId;
 
-  const room = mode === "exam" ? STUDENT_ROOMS.find((r) => r.id === targetId) : undefined;
-  const subjectId = searchParams.get("subject") ?? "subj-lpm";
-  const topicTitle = searchParams.get("title");
-  const countParam = Number(searchParams.get("count") ?? "6");
-  const practiceSubject = PRACTICE_SUBJECTS.find((s) => s.id === subjectId) ?? PRACTICE_SUBJECTS[0];
-
-  const questions = useMemo(() => {
-    if (mode === "exam") return SAMPLE_EXAM_QUESTIONS;
-    return SAMPLE_EXAM_QUESTIONS.slice(0, Math.min(Math.max(countParam, 3), SAMPLE_EXAM_QUESTIONS.length));
-  }, [mode, countParam]);
-
-  const title =
-    mode === "exam"
-      ? (room?.name ?? "Phòng thi trực tuyến")
-      : (topicTitle ?? `Luyện tập: ${practiceSubject.name}`);
-
-  // Đồng hồ đếm ngược đồng bộ theo giờ máy chủ (FR-30 / NFR-06):
-  // dùng monotonic clock (performance.now) + hiệu chỉnh serverNow từ gateway PING/PONG
-  // để chỉnh giờ máy cục bộ không làm sai đồng hồ thi.
-  const durationSec = mode === "exam" ? (room?.durationMin ?? 30) * 60 : 15 * 60;
-  const startMonoRef = useRef<number | null>(null);
-  const startWallRef = useRef<number>(0);
-  const syncRemainingMsRef = useRef<number>(durationSec * 1000);
-  const serverOffsetMsRef = useRef<number>(0);
-  const [remainingSec, setRemainingSec] = useState(durationSec);
-  const [clockSynced, setClockSynced] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [roomTitle, setRoomTitle] = useState("Phòng thi trực tuyến");
+  const [attemptId, setAttemptId] = useState<string | null>(null);
+  const [questions, setQuestions] = useState<ExamPaperQuestion[]>([]);
   const [roomPaused, setRoomPaused] = useState(false);
+  const [online, setOnline] = useState(true);
 
   const [index, setIndex] = useState(0);
-  const [online, setOnline] = useState(true);
   const [answers, setAnswers] = useState<Record<string, AnswerRecord>>({});
+  const [drafts, setDrafts] = useState<Record<string, string[]>>({});
+  const latestRef = useRef(answers);
+
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const timersRef = useRef<Record<string, number>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  // Đồng hồ đếm ngược đơn điệu theo server snapshot (H7: dùng getServerTime thay vì PING bị chặn)
+  const syncRemainingMsRef = useRef(0);
+  const syncMonoRef = useRef<number | null>(null);
+  const [remainingSec, setRemainingSec] = useState(0);
+
+  const applyTimerSnapshot = useCallback(
+    (snap: AttemptTimerSnapshot, localServerNowFallback?: number | null) => {
+      const serverNowEst = localServerNowFallback ?? snap.serverNow;
+
+      if (snap.attemptStatus === "SUBMITTED" || snap.attemptStatus === "AUTO_SUBMITTED") {
+        router.replace(`/student/rooms/${roomId}?tab=result`);
+        return;
+      }
+
+      if (snap.roomStatus === "FINISHED" || snap.roomStatus === "CLOSED") {
+        router.replace(`/student/rooms/${roomId}?tab=result`);
+        return;
+      }
+
+      if (snap.roomStatus === "PAUSED") {
+        setRoomPaused(true);
+        const frozen = Math.max(0, snap.remainingSeconds);
+        syncRemainingMsRef.current = frozen * 1000;
+        syncMonoRef.current = performance.now();
+        setRemainingSec(frozen);
+        return;
+      }
+
+      setRoomPaused(false);
+      const remMs =
+        typeof snap.endsAt === "number"
+          ? Math.max(0, snap.endsAt - serverNowEst)
+          : Math.max(0, snap.remainingSeconds * 1000);
+      syncRemainingMsRef.current = remMs;
+      syncMonoRef.current = performance.now();
+      setRemainingSec(remMs / 1000);
+    },
+    [roomId, router]
+  );
+
+  // Tải đề & khởi tạo / khôi phục bài thi thật từ Backend (H1)
+  useEffect(() => {
+    let alive = true;
+    async function init() {
+      setLoading(true);
+      setError(null);
+      try {
+        const [snap, detail] = await Promise.all([
+          startOrResumeAttempt(roomId),
+          getRoomDetail(roomId).catch(() => null),
+        ]);
+        if (!alive) return;
+
+        if (detail?.title) setRoomTitle(detail.title);
+        setAttemptId(snap.attemptId);
+        setQuestions(Array.isArray(snap.paperQuestions) ? snap.paperQuestions : []);
+
+        const initialAnswers: Record<string, AnswerRecord> = {};
+        if (Array.isArray(snap.savedAnswers)) {
+          for (const s of snap.savedAnswers) {
+            initialAnswers[s.questionId] = {
+              savedIds: [...(s.answerValue?.optionIds ?? [])].sort(),
+              flagged: Boolean(s.flagged),
+              seq: Number(s.seq) || 0,
+              state: "saved",
+            };
+          }
+        }
+        latestRef.current = initialAnswers;
+        setAnswers(initialAnswers);
+
+        const gwServerTime =
+          isElectronRuntime() && window.examAPI?.getServerTime
+            ? await window.examAPI.getServerTime().catch(() => null)
+            : null;
+        if (!alive) return;
+        applyTimerSnapshot(snap, gwServerTime);
+      } catch (e) {
+        if (!alive) return;
+        setError(e instanceof Error ? e.message : "Không thể tải bài thi từ máy chủ.");
+      } finally {
+        if (alive) setLoading(false);
+      }
+    }
+    void init();
+    return () => {
+      alive = false;
+    };
+  }, [applyTimerSnapshot, roomId]);
+
+  // Đồng bộ định kỳ / push NOTICE khi phòng đổi trạng thái (PAUSED / RUNNING / FINISHED / CLOSED)
+  const syncState = useCallback(async () => {
+    if (!attemptId) return;
+    try {
+      const snap = await getAttemptTimerState(roomId);
+      const gwServerTime =
+        isElectronRuntime() && window.examAPI?.getServerTime
+          ? await window.examAPI.getServerTime().catch(() => null)
+          : null;
+      applyTimerSnapshot(snap, gwServerTime);
+    } catch {
+      // ignore transient network error
+    }
+  }, [applyTimerSnapshot, attemptId, roomId]);
+
+  useRoomsRealtime(() => {
+    void syncState();
+  }, Boolean(attemptId), roomId);
 
   useEffect(() => {
     const syncOnline = () => setOnline(navigator.onLine);
@@ -83,563 +188,296 @@ export function ExamWorkspace({
     };
   }, []);
 
-  // Lắng nghe trạng thái kết nối Gateway từ Electron
   useEffect(() => {
     if (!isElectronRuntime() || !window.examAPI) return;
     return window.examAPI.onPush(({ payload }) => {
-      const p = (payload ?? {}) as { kind?: string; serverNow?: number };
+      const p = (payload ?? {}) as { kind?: string };
       if (p.kind === "CONNECTION_DOWN") setOnline(false);
-      else if (p.kind === "CONNECTION_UP") setOnline(true);
-      if (typeof p.serverNow === "number") {
-        serverOffsetMsRef.current = p.serverNow - Date.now();
-        setClockSynced(true);
+      else if (p.kind === "CONNECTION_UP") {
+        setOnline(true);
+        void syncState();
       }
     });
-  }, []);
-
-  // Lấy serverNow ban đầu qua PING nếu đang chạy trong Electron
-  useEffect(() => {
-    if (!isElectronRuntime()) return;
-    const t0 = performance.now();
-    void sendExamRequest<{ serverNow?: number }>(MSG.PING, {}).then((res) => {
-      if (res.ok && typeof res.data?.serverNow === "number") {
-        const rtt = performance.now() - t0;
-        serverOffsetMsRef.current = res.data.serverNow + rtt / 2 - Date.now();
-        setClockSynced(true);
-      }
-    });
-  }, []);
-
-  // Đồng bộ đồng hồ & trạng thái phòng (PAUSED / FINISHED / CLOSED) từ Backend
-  const syncAttemptTimer = useCallback(async () => {
-    if (mode !== "exam" || !isElectronRuntime()) return;
-    const t0 = performance.now();
-    try {
-      const snap = await getAttemptTimerState(targetId);
-      const rtt = performance.now() - t0;
-      const serverNowEst = snap.serverNow + rtt / 2;
-      serverOffsetMsRef.current = serverNowEst - Date.now();
-      setClockSynced(true);
-
-      if (snap.roomStatus === "PAUSED") {
-        setRoomPaused(true);
-        const frozenSec = Math.max(0, snap.remainingSeconds);
-        syncRemainingMsRef.current = frozenSec * 1000;
-        startMonoRef.current = performance.now();
-        setRemainingSec(frozenSec);
-        return;
-      }
-
-      if (snap.roomStatus === "FINISHED" || snap.roomStatus === "CLOSED" || snap.attemptStatus === "SUBMITTED" || snap.attemptStatus === "AUTO_SUBMITTED") {
-        router.replace(`/student/rooms/${targetId}?tab=result`);
-        return;
-      }
-
-      setRoomPaused(false);
-      const remMs =
-        typeof snap.endsAt === "number"
-          ? Math.max(0, snap.endsAt - serverNowEst)
-          : Math.max(0, snap.remainingSeconds * 1000);
-      syncRemainingMsRef.current = remMs;
-      startMonoRef.current = performance.now();
-      setRemainingSec(remMs / 1000);
-    } catch {
-      // ignore transient sync error while offline
-    }
-  }, [mode, router, targetId]);
+  }, [syncState]);
 
   useEffect(() => {
-    void syncAttemptTimer();
-  }, [syncAttemptTimer]);
-
-  useRoomsRealtime(() => {
-    void syncAttemptTimer();
-  }, mode === "exam", targetId);
-
-  useEffect(() => {
-    startMonoRef.current = performance.now();
-    startWallRef.current = Date.now() + serverOffsetMsRef.current;
-    syncRemainingMsRef.current = durationSec * 1000;
     const id = window.setInterval(() => {
-      if (roomPaused || startMonoRef.current === null) return;
-      const elapsedMs = performance.now() - startMonoRef.current;
+      if (roomPaused || syncMonoRef.current === null) return;
+      const elapsedMs = performance.now() - syncMonoRef.current;
       const left = Math.max(0, (syncRemainingMsRef.current - elapsedMs) / 1000);
       setRemainingSec(left);
     }, 250);
     return () => window.clearInterval(id);
-  }, [durationSec, roomPaused]);
+  }, [roomPaused]);
 
+  const updateAnswer = useCallback((qid: string, next: AnswerRecord) => {
+    latestRef.current = { ...latestRef.current, [qid]: next };
+    setAnswers(latestRef.current);
+  }, []);
+
+  const sendSave = useCallback(
+    async (qid: string) => {
+      if (!attemptId) return;
+      const cur = latestRef.current[qid];
+      if (!cur) return;
+      const sent: AnswerRecord = { ...cur, state: "saving" };
+      updateAnswer(qid, sent);
+      try {
+        await saveAttemptAnswer({
+          attemptId,
+          questionId: qid,
+          answerValue: { optionIds: sent.savedIds },
+          flagged: sent.flagged,
+          seq: sent.seq,
+        });
+        if (latestRef.current[qid]?.seq === sent.seq) {
+          updateAnswer(qid, { ...sent, state: "saved" });
+        }
+      } catch {
+        if (latestRef.current[qid]?.seq === sent.seq) {
+          updateAnswer(qid, { ...sent, state: "failed" });
+        }
+      }
+    },
+    [attemptId, updateAnswer]
+  );
+
+  // Tự gửi lại các lần lưu bị lỗi mỗi 3 giây khi mạng trở lại
   useEffect(() => {
-    const timers = timersRef.current;
-    return () => {
-      Object.values(timers).forEach((t) => window.clearTimeout(t));
-    };
-  }, []);
-
-  const current = questions[index];
-  const emptyRec = (): AnswerRecord => ({
-    savedIds: [],
-    draftIds: [],
-    numericDraft: "",
-    numericSaved: "",
-    flagged: false,
-    seq: 0,
-    saveState: "idle",
-  });
-
-  const currentAns: AnswerRecord = answers[current.id] ?? emptyRec();
-  const isMulti = current.questionType === "MULTIPLE_CHOICE";
-
-  const hasUnsavedChange = useMemo(() => {
-    if (current.kind === "number") return currentAns.numericDraft !== currentAns.numericSaved;
-    if (currentAns.draftIds.length !== currentAns.savedIds.length) return true;
-    const savedSet = new Set(currentAns.savedIds);
-    return currentAns.draftIds.some((id) => !savedSet.has(id));
-  }, [current.kind, currentAns]);
-
-  const setDraft = useCallback((qid: string, nextIds: string[], nextNum: string) => {
-    setAnswers((prev) => {
-      const old = prev[qid] ?? emptyRec();
-      return {
-        ...prev,
-        [qid]: {
-          ...old,
-          draftIds: nextIds,
-          numericDraft: nextNum,
-        },
-      };
-    });
-  }, []);
-
-  const commitSave = useCallback((qid: string, nextIds: string[], nextNum: string) => {
-    setAnswers((prev) => {
-      const old = prev[qid] ?? emptyRec();
-      return {
-        ...prev,
-        [qid]: {
-          ...old,
-          draftIds: nextIds,
-          numericDraft: nextNum,
-          seq: old.seq + 1,
-          saveState: online ? "saving" : "retry",
-        },
-      };
-    });
-
-    if (timersRef.current[qid]) {
-      window.clearTimeout(timersRef.current[qid]);
-    }
-    if (!online) return;
-
-    // Khi nối CV-26 (EXAM_SAVE_ANSWER), thay timeout này bằng sendExamRequest với seq mới nhất
-    timersRef.current[qid] = window.setTimeout(() => {
-      setAnswers((prev) => {
-        const rec = prev[qid];
-        if (!rec) return prev;
-        return {
-          ...prev,
-          [qid]: {
-            ...rec,
-            savedIds: rec.draftIds,
-            numericSaved: rec.numericDraft,
-            saveState: "saved",
-          },
-        };
-      });
-    }, 140);
-  }, [online]);
+    const id = window.setInterval(() => {
+      if (roomPaused || !online) return;
+      for (const [qid, rec] of Object.entries(latestRef.current)) {
+        if (rec.state === "failed") void sendSave(qid);
+      }
+    }, RETRY_MS);
+    return () => window.clearInterval(id);
+  }, [online, roomPaused, sendSave]);
 
   const handleSaveCurrent = useCallback(() => {
-    commitSave(current.id, currentAns.draftIds, currentAns.numericDraft);
-  }, [commitSave, current.id, currentAns.draftIds, currentAns.numericDraft]);
-
-  // Tự động thử lưu lại các câu đã bấm "Lưu đáp án" nhưng bị mất mạng (retry) khi có mạng trở lại (FR-31)
-  useEffect(() => {
-    if (!online) return;
-    for (const q of questions) {
-      const rec = answers[q.id];
-      if (rec?.saveState === "retry") {
-        commitSave(q.id, rec.draftIds, rec.numericDraft);
-      }
-    }
-  }, [online, questions, answers, commitSave]);
-
-  const selectOption = useCallback(
-    (optionId: string) => {
-      const qid = current.id;
-      const old = answers[qid] ?? emptyRec();
-      let nextIds: string[];
-      if (isMulti) {
-        nextIds = old.draftIds.includes(optionId)
-          ? old.draftIds.filter((x) => x !== optionId)
-          : [...old.draftIds, optionId];
-      } else {
-        // Bấm lại phương án đang chọn để bỏ chọn (để trống)
-        nextIds = old.draftIds.includes(optionId) ? [] : [optionId];
-      }
-      setDraft(qid, nextIds, old.numericDraft);
-    },
-    [current.id, answers, isMulti, setDraft]
-  );
-
-  const toggleFlag = useCallback((qid: string) => {
-    setAnswers((prev) => {
-      const old = prev[qid] ?? emptyRec();
-      return { ...prev, [qid]: { ...old, flagged: !old.flagged } };
-    });
-  }, []);
-
-  // Phím tắt làm bài (Mục 9 đặc tả): mũi tên chuyển câu, phím 1-6 chọn đáp án, F gắn cờ
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if (confirmOpen) return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-
-      if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-        e.preventDefault();
-        setIndex((i) => Math.max(0, i - 1));
-      } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-        e.preventDefault();
-        setIndex((i) => Math.min(questions.length - 1, i + 1));
-      } else if (e.key >= "1" && e.key <= "6" && current.kind === "choice" && current.options) {
-        const opt = current.options[Number(e.key) - 1];
-        if (opt) {
-          e.preventDefault();
-          selectOption(opt.id);
-        }
-      } else if (e.key === "f" || e.key === "F") {
-        e.preventDefault();
-        toggleFlag(current.id);
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirmOpen, questions.length, current, selectOption, toggleFlag]);
-
-  const savedCount = useMemo(
-    () =>
-      questions.filter((q) => {
-        const rec = answers[q.id];
-        return Boolean(rec && (rec.savedIds.length > 0 || rec.numericSaved.trim() !== ""));
-      }).length,
-    [questions, answers]
-  );
-  const unsavedRetryCount = useMemo(
-    () => questions.filter((q) => answers[q.id]?.saveState === "retry" || answers[q.id]?.saveState === "saving").length,
-    [questions, answers]
-  );
-  const unansweredCount = questions.length - savedCount;
-
-  function formatViStamp(ms: number) {
-    const d = new Date(ms);
-    const dd = String(d.getDate()).padStart(2, "0");
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    const yyyy = d.getFullYear();
-    const hh = String(d.getHours()).padStart(2, "0");
-    const min = String(d.getMinutes()).padStart(2, "0");
-    return `${dd}/${mm}/${yyyy} · ${hh}:${min}`;
-  }
-
-  function handleSubmit() {
-    const endWall = Date.now() + serverOffsetMsRef.current;
-    const startWall = startWallRef.current || endWall;
-    const savedMap = Object.fromEntries(
-      Object.entries(answers).map(([k, v]) => [k, v.savedIds[0] ?? v.numericSaved])
-    );
-
-    let answeredCount = 0;
-    let correctCount = 0;
-    for (const q of questions) {
-      const rec = answers[q.id];
-      if (!rec) continue;
-      if (q.kind === "choice" && rec.savedIds.length > 0) {
-        answeredCount++;
-        if (rec.savedIds.length === 1 && rec.savedIds[0] === q.correctOptionId) correctCount++;
-      } else if (q.kind === "number" && rec.numericSaved.trim() !== "") {
-        answeredCount++;
-        if (Number(rec.numericSaved) === q.correctNumber) correctCount++;
-      }
-    }
-    const score = questions.length > 0 ? Math.round((correctCount / questions.length) * 1000) / 100 : 0;
-    const durationUsedMin = Math.max(1, Math.round((endWall - startWall) / 60000));
-
-    const payload = {
-      mode,
-      title,
-      submittedAt: formatViStamp(endWall),
-      answers: savedMap,
-      questionIds: questions.map((q) => q.id),
+    const q = questions[index];
+    if (!q || roomPaused) return;
+    const prev = latestRef.current[q.id] ?? EMPTY_ANS;
+    const chosen = drafts[q.id] !== undefined ? [...drafts[q.id]].sort() : prev.savedIds;
+    const next: AnswerRecord = {
+      savedIds: chosen,
+      flagged: prev.flagged,
+      seq: prev.seq + 1,
+      state: "saving",
     };
+    updateAnswer(q.id, next);
+    setDrafts((prevDrafts) => {
+      const copy = { ...prevDrafts };
+      delete copy[q.id];
+      return copy;
+    });
+    void sendSave(q.id);
+  }, [drafts, index, questions, roomPaused, sendSave, updateAnswer]);
 
+  const handleToggleFlag = useCallback(() => {
+    const q = questions[index];
+    if (!q || roomPaused) return;
+    const prev = latestRef.current[q.id] ?? EMPTY_ANS;
+    const next: AnswerRecord = {
+      ...prev,
+      flagged: !prev.flagged,
+      seq: prev.seq + 1,
+      state: "saving",
+    };
+    updateAnswer(q.id, next);
+    void sendSave(q.id);
+  }, [index, questions, roomPaused, sendSave, updateAnswer]);
+
+  const handleSubmit = useCallback(async () => {
+    if (!attemptId || submitting || roomPaused) return;
+    setSubmitting(true);
+    setSubmitError(null);
     try {
-      sessionStorage.setItem(`chii-result-${targetId}`, JSON.stringify(payload));
-      if (mode === "exam") {
-        sessionStorage.setItem(
-          `chii-attempt-${targetId}`,
-          JSON.stringify({
-            attemptId: targetId,
-            startedAt: formatViStamp(startWall),
-            submittedAt: formatViStamp(endWall),
-            durationUsedMin,
-            answeredCount,
-            correctCount,
-            totalQuestions: questions.length,
-            score,
-            passed: score >= (room?.passScore ?? 5.0),
-            released: room?.resultPolicy === "IMMEDIATE",
-          })
-        );
-      }
-    } catch {
-      // ignore storage errors
+      await submitExamAttempt(attemptId);
+      router.replace(`/student/rooms/${roomId}?tab=result`);
+    } catch (e) {
+      setSubmitError(e instanceof Error ? e.message : "Không thể nộp bài, vui lòng thử lại.");
+    } finally {
+      setSubmitting(false);
     }
+  }, [attemptId, roomId, roomPaused, router, submitting]);
 
-    if (mode === "exam") {
-      router.push(`/student/rooms/${targetId}?tab=result`);
-    } else {
-      router.push(`/student/practice/${targetId}/result?subject=${subjectId}`);
+  const unsavedDraftCount = useMemo(() => {
+    let cnt = 0;
+    for (const q of questions) {
+      const d = drafts[q.id];
+      if (d === undefined) continue;
+      const saved = answers[q.id]?.savedIds ?? [];
+      if (!sameSet([...d].sort(), saved)) cnt++;
     }
+    return cnt;
+  }, [answers, drafts, questions]);
+
+  const failedCount = useMemo(
+    () => Object.values(answers).filter((a) => a.state === "failed" || a.state === "saving").length,
+    [answers]
+  );
+
+  const unansweredCount = useMemo(
+    () => questions.filter((q) => (answers[q.id]?.savedIds.length ?? 0) === 0).length,
+    [answers, questions]
+  );
+
+  if (loading) return <PageLoading />;
+
+  if (error || !attemptId || questions.length === 0) {
+    return (
+      <div className={cardStyles.emptyState} role="alert">
+        <ChiiBear size={76} mood="worried" />
+        <h2 style={{ margin: 0, color: "var(--ink)" }}>{error || "Đề thi chưa sẵn sàng hoặc phòng chưa mở."}</h2>
+        <Link href={`/student/rooms/${roomId}`} className="cute-btn cute-btn-blue">
+          ← Quay lại phòng thi
+        </Link>
+      </div>
+    );
   }
 
-  const saveLabel = hasUnsavedChange
-    ? "Chưa lưu đáp án"
-    : currentAns.saveState === "retry"
-      ? "Lưu thất bại, đang thử lại"
-      : currentAns.saveState === "saving"
-        ? "Đang lưu..."
-        : currentAns.savedIds.length > 0 || currentAns.numericSaved.trim()
-          ? "Đã lưu"
-          : "Chưa làm";
+  const current = questions[index];
+  const curAns = answers[current.id] ?? EMPTY_ANS;
+  const isMulti = current.questionType === "MULTIPLE_CHOICE";
+  const displayedSelected = drafts[current.id] !== undefined ? drafts[current.id] : curAns.savedIds;
+  const hasUnsavedChange = !sameSet([...displayedSelected].sort(), curAns.savedIds);
+  const timerUrgent = remainingSec <= 120;
 
-  const saveClass = hasUnsavedChange
-    ? styles.saveUnsaved
-    : currentAns.saveState === "retry"
-      ? styles.saveUnsaved
-      : currentAns.saveState === "saving"
-        ? styles.saveSaving
-        : currentAns.savedIds.length > 0 || currentAns.numericSaved.trim()
-          ? styles.saveSaved
-          : styles.saveIdle;
-
-  const isUrgent1Min = remainingSec <= 60;
-  const isWarn5Min = remainingSec <= 300;
+  function toggleOption(optionId: string) {
+    if (roomPaused) return;
+    setDrafts((prev) => {
+      const cur = prev[current.id] !== undefined ? prev[current.id] : curAns.savedIds;
+      const next = isMulti
+        ? cur.includes(optionId)
+          ? cur.filter((id) => id !== optionId)
+          : [...cur, optionId]
+        : [optionId];
+      return { ...prev, [current.id]: next };
+    });
+  }
 
   return (
-    <div className={styles.shell}>
-      <header className={styles.topbar}>
-        <div className={styles.topbarInner}>
-          <h1 className={styles.examTitle}>{title}</h1>
-
-          <div className={styles.statusGroup}>
-            <div
-              className={`${styles.timerPill} ${isWarn5Min ? styles.timerUrgent : ""}`}
-              aria-live="polite"
-              title={clockSynced ? "Đã đồng bộ giờ máy chủ" : "Đang dùng bộ đếm nội bộ"}
-            >
-              <span>⏱</span>
-              <span>{formatClock(remainingSec)}</span>
-              {isUrgent1Min && <span style={{ fontSize: "0.78rem", marginLeft: 4 }}>(&lt; 1 phút!)</span>}
-            </div>
-
-            <button type="button" className="cute-btn cute-btn-primary" onClick={() => setConfirmOpen(true)}>
-              Nộp bài
-            </button>
-          </div>
-        </div>
-      </header>
-
+    <div className={styles.page}>
       {!online && (
         <div className={styles.offlineBanner} role="alert">
-          <span>
-            Mất kết nối — đang thử lại. Bạn vẫn có thể chọn đáp án, hệ thống sẽ tự gửi khi có mạng lại.
-          </span>
+          ⚠ Mất kết nối tới máy chủ — đáp án đã chọn vẫn giữ trên máy và sẽ tự gửi lại khi có mạng.
         </div>
       )}
 
-      <div className={styles.layout}>
-        <section className={`${styles.questionCard} animate-pop`} key={current.id}>
-          <div className={styles.qHeader}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <span className={styles.qBadge}>
-                Câu {index + 1} / {questions.length}
-              </span>
-              {isMulti && (
-                <span className="cute-badge" style={{ background: "var(--blue-soft)", color: "#165d84", borderColor: "#9fd4e8" }}>
-                  Chọn tất cả đáp án đúng
-                </span>
-              )}
-              {mode === "practice" && (
-                <span
-                  className="cute-badge"
-                  style={{
-                    fontSize: "0.9rem",
-                    padding: "5px 12px",
-                    background:
-                      current.level === "EASY"
-                        ? "var(--mint-soft)"
-                        : current.level === "MEDIUM"
-                          ? "var(--yellow-soft)"
-                          : "var(--danger-soft)",
-                    color:
-                      current.level === "EASY"
-                        ? "var(--mint-dark)"
-                        : current.level === "MEDIUM"
-                          ? "#7c5905"
-                          : "#b93b4b",
-                    borderColor:
-                      current.level === "EASY"
-                        ? "#9ee2c2"
-                        : current.level === "MEDIUM"
-                          ? "#f0be38"
-                          : "#f4b6be",
-                  }}
-                >
-                  {LEVEL_LABELS[current.level]}
-                </span>
-              )}
-            </div>
+      <header className={styles.topBar}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <HachiCat size={36} />
+          <h1 style={{ margin: 0, fontSize: "1.18rem", fontWeight: 900 }}>{roomTitle}</h1>
+        </div>
 
-            <span className={`${styles.saveState} ${saveClass}`}>{saveLabel}</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div className={`${styles.timer} ${timerUrgent ? styles.timerUrgent : ""}`} aria-label="Thời gian còn lại">
+            {roomPaused ? "⏸ " : ""}
+            {formatClock(remainingSec)}
+          </div>
+          <button
+            type="button"
+            className="cute-btn cute-btn-primary"
+            disabled={roomPaused || submitting}
+            onClick={() => {
+              setSubmitError(null);
+              setConfirmOpen(true);
+            }}
+          >
+            Nộp bài
+          </button>
+        </div>
+      </header>
+
+      <div className={styles.workspace}>
+        <main className={styles.questionCard}>
+          <div className={styles.qHeader}>
+            <div style={{ fontWeight: 900, fontSize: "1.08rem" }}>
+              Câu {index + 1} / {questions.length}
+            </div>
+            <div style={{ fontSize: "0.88rem", fontWeight: 800 }}>
+              {hasUnsavedChange ? (
+                <span style={{ color: "#a85200" }}>● Chưa bấm Lưu đáp án</span>
+              ) : curAns.state === "saving" ? (
+                <span style={{ color: "#1e78a8" }}>Đang lưu...</span>
+              ) : curAns.state === "failed" ? (
+                <span style={{ color: "#b93b4b" }}>Lỗi lưu — sẽ tự thử lại</span>
+              ) : curAns.state === "saved" ? (
+                <span style={{ color: "#1d7a52" }}>✓ Đã lưu</span>
+              ) : null}
+            </div>
           </div>
 
           <div className={styles.qBody}>
-            {current.content.map((block, i) => {
-              if (block.type === "code") {
-                return (
-                  <pre key={i} className={styles.codeBlock}>
-                    <code>{block.value}</code>
-                  </pre>
-                );
-              }
-              if (block.type === "image") {
-                return (
-                  <img
-                    key={i}
-                    src={block.url}
-                    alt={block.alt}
-                    width={block.width}
-                    height={block.height}
-                    style={{ maxWidth: "100%", height: "auto", borderRadius: 16, border: "2px solid var(--border)" }}
-                  />
-                );
-              }
+            <QuestionBlocks blocks={current.contentBlocks as QuestionBlock[]} />
+          </div>
+
+          <div className={styles.optionsList}>
+            {current.options.map((opt) => {
+              const selected = displayedSelected.includes(opt.id);
               return (
-                <p key={i} className={styles.qText}>
-                  {block.value}
-                </p>
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={roomPaused}
+                  onClick={() => toggleOption(opt.id)}
+                  className={`${styles.optionBtn} ${selected ? styles.optionSelected : ""}`}
+                >
+                  <span className={styles.optLabel}>{opt.label}</span>
+                  <span className={styles.optContent}>
+                    <OptionText blocks={opt.content as QuestionBlock[]} />
+                  </span>
+                </button>
               );
             })}
           </div>
 
-          {current.kind === "choice" && current.options ? (
-            <div
-              className={styles.options}
-              role={isMulti ? "group" : "radiogroup"}
-              aria-label={`Phương án câu ${index + 1}`}
-            >
-              {current.options.map((opt) => {
-                const selected = currentAns.draftIds.includes(opt.id);
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role={isMulti ? "checkbox" : "radio"}
-                    aria-checked={selected}
-                    onClick={() => selectOption(opt.id)}
-                    className={`${styles.option} ${selected ? styles.optionSelected : ""}`}
-                  >
-                    <span className={styles.optionKey}>{opt.label}</span>
-                    <span>
-                      {opt.content.map((b, bi) =>
-                        b.type === "image" ? (
-                          <img key={bi} src={b.url} alt={b.alt} style={{ maxWidth: "100%", height: "auto", borderRadius: 10 }} />
-                        ) : (
-                          <span key={bi}>{b.value}</span>
-                        )
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className={styles.numberBox}>
-              <input
-                type="number"
-                inputMode="decimal"
-                value={currentAns.numericDraft}
-                onChange={(e) => setDraft(current.id, [], e.target.value)}
-                placeholder="Nhập đáp án số..."
-                className={styles.numberInput}
-              />
-              {current.unit && (
-                <span style={{ fontWeight: 700, fontSize: "1.05rem", color: "var(--ink)" }}>{current.unit}</span>
-              )}
-            </div>
-          )}
-
           <div className={styles.qFooter}>
             <button
               type="button"
-              onClick={() => toggleFlag(current.id)}
-              className={`${styles.flagBtn} ${currentAns.flagged ? styles.flagBtnActive : ""}`}
-              title="Phím tắt: F"
+              className={`cute-btn ${curAns.flagged ? "cute-btn-yellow" : "cute-btn-soft"}`}
+              disabled={roomPaused}
+              onClick={handleToggleFlag}
             >
-              {currentAns.flagged ? "★ Đã đánh dấu" : "☆ Đánh dấu xem lại"}
+              {curAns.flagged ? "★ Bỏ đánh dấu" : "☆ Đánh dấu xem lại"}
             </button>
 
             <button
               type="button"
               className="cute-btn cute-btn-blue"
+              disabled={roomPaused || curAns.state === "saving"}
               onClick={handleSaveCurrent}
-              disabled={!hasUnsavedChange && currentAns.saveState === "saved"}
             >
-              {currentAns.saveState === "saving" ? "Đang lưu..." : "Lưu đáp án"}
+              {curAns.state === "saving" ? "Đang lưu..." : "Lưu đáp án"}
             </button>
 
-            <div className={styles.navBtns}>
+            <div style={{ display: "inline-flex", gap: 8 }}>
               <button
                 type="button"
                 className="cute-btn cute-btn-soft"
-                disabled={index === 0}
+                disabled={index <= 0}
                 onClick={() => setIndex((i) => Math.max(0, i - 1))}
-                title="Phím tắt: ←"
               >
                 ← Câu trước
               </button>
               <button
                 type="button"
                 className="cute-btn cute-btn-soft"
-                disabled={index === questions.length - 1}
+                disabled={index >= questions.length - 1}
                 onClick={() => setIndex((i) => Math.min(questions.length - 1, i + 1))}
-                title="Phím tắt: →"
               >
                 Câu sau →
               </button>
             </div>
           </div>
+        </main>
 
-          <p style={{ margin: "4px 0 0", fontSize: "0.82rem", color: "var(--ink-muted)", fontWeight: 600 }}>
-            Phím tắt: ← / → chuyển câu · 1–6 chọn phương án · F đánh dấu xem lại
-          </p>
-        </section>
-
-        <aside className={styles.sidebar} aria-label="Danh sách câu hỏi">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <div>
-              <h2 style={{ margin: 0, fontSize: "1.14rem", fontWeight: 800 }}>Danh sách câu</h2>
-              <p style={{ margin: "2px 0 0", fontSize: "0.94rem", fontWeight: 600, color: "var(--ink-muted)" }}>
-                Đã lưu {savedCount}/{questions.length} câu
-              </p>
-            </div>
-            {mode === "exam" ? <ChiiBear size={48} mood="study" /> : <HachiCat size={48} />}
-          </div>
-
+        <aside className={styles.paletteCard} aria-label="Danh sách câu hỏi">
+          <h2 style={{ margin: "0 0 12px", fontSize: "1.05rem", fontWeight: 900 }}>Danh sách câu</h2>
           <div className={styles.paletteGrid}>
             {questions.map((q, qi) => {
               const rec = answers[q.id];
-              const isSaved = Boolean(rec && (rec.savedIds.length > 0 || rec.numericSaved.trim() !== ""));
+              const isSaved = (rec?.savedIds.length ?? 0) > 0;
               const isFlagged = Boolean(rec?.flagged);
               return (
                 <button
@@ -674,20 +512,14 @@ export function ExamWorkspace({
       </div>
 
       {roomPaused && (
-        <div
-          className={styles.backdrop}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Phòng thi đang tạm dừng"
-        >
+        <div className={styles.backdrop} role="dialog" aria-modal="true" aria-label="Phòng thi đang tạm dừng">
           <div className={`${styles.modal} animate-pop`}>
             <ChiiBear size={78} mood="sleepy" />
             <h2 style={{ margin: 0, fontSize: "1.4rem", fontWeight: 900, color: "#a85200" }}>
               Phòng thi đang tạm dừng
             </h2>
             <p style={{ margin: 0, color: "var(--ink)", fontWeight: 700, fontSize: "1rem", lineHeight: 1.5 }}>
-              Giảng viên đã tạm dừng ca thi. Đồng hồ của bạn đã dừng ở{" "}
-              <strong>{formatClock(remainingSec)}</strong> và thao tác làm bài được khóa tạm thời.
+              Giảng viên đã tạm dừng ca thi. Đồng hồ của bạn đã dừng ở <strong>{formatClock(remainingSec)}</strong> và thao tác làm bài được khóa tạm thời.
             </p>
             <p style={{ margin: 0, color: "var(--ink-muted)", fontWeight: 600, fontSize: "0.9rem" }}>
               Hệ thống sẽ tự mở lại ngay khi giảng viên tiếp tục phòng thi.
@@ -702,26 +534,34 @@ export function ExamWorkspace({
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setConfirmOpen(false);
+            if (e.target === e.currentTarget && !submitting) setConfirmOpen(false);
           }}
         >
           <div className={`${styles.modal} animate-pop`}>
-            <ChiiBear size={78} mood={unansweredCount > 0 ? "worried" : "cheer"} />
+            <ChiiBear size={78} mood={unansweredCount > 0 || unsavedDraftCount > 0 ? "worried" : "cheer"} />
             <h2 style={{ margin: 0, fontSize: "1.4rem", fontWeight: 800 }}>Xác nhận nộp bài?</h2>
-            <p style={{ margin: 0, color: "var(--ink)", fontWeight: 600, fontSize: "1.02rem" }}>
-              {unsavedRetryCount > 0
-                ? `Cảnh báo: còn ${unsavedRetryCount} câu chưa lưu xong lên máy chủ! `
-                : ""}
+            <p style={{ margin: 0, color: "var(--ink)", fontWeight: 600, fontSize: "1.02rem", lineHeight: 1.5 }}>
+              {unsavedDraftCount > 0 && (
+                <strong style={{ color: "#a85200" }}>
+                  ⚠ Bạn còn {unsavedDraftCount} câu đã chọn nhưng chưa bấm &quot;Lưu đáp án&quot;!{" "}
+                </strong>
+              )}
+              {failedCount > 0 && (
+                <strong style={{ color: "#b93b4b" }}>
+                  Còn {failedCount} câu đang lưu/lỗi mạng!{" "}
+                </strong>
+              )}
               {unansweredCount > 0
-                ? `Bạn còn ${unansweredCount} câu chưa trả lời. Sau khi nộp sẽ không thể sửa lại bài làm.`
-                : `Tuyệt vời! Bạn đã lưu đủ ${questions.length}/${questions.length} câu.`}
+                ? `Bạn còn ${unansweredCount} câu chưa lưu đáp án.`
+                : `Bạn đã lưu đủ ${questions.length}/${questions.length} câu.`}
             </p>
+            {submitError && <p style={{ margin: 0, color: "#b93b4b", fontWeight: 800 }}>{submitError}</p>}
             <div style={{ display: "flex", gap: 10, marginTop: 8, width: "100%", justifyContent: "center" }}>
-              <button type="button" className="cute-btn cute-btn-soft" onClick={() => setConfirmOpen(false)}>
+              <button type="button" className="cute-btn cute-btn-soft" disabled={submitting} onClick={() => setConfirmOpen(false)}>
                 Làm tiếp
               </button>
-              <button type="button" className="cute-btn cute-btn-primary" onClick={handleSubmit}>
-                Nộp bài ngay
+              <button type="button" className="cute-btn cute-btn-primary" disabled={submitting} onClick={() => void handleSubmit()}>
+                {submitting ? "Đang nộp..." : "Nộp bài ngay"}
               </button>
             </div>
           </div>

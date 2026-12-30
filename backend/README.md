@@ -13,7 +13,7 @@ Chạy và kiểm thử: xem [gateway/README.md](../gateway/README.md) §1 và �
 | `0x40`–`0x4F` | Phòng thi | Ngân |
 | `0x50`–`0x5F` | IPC, client không được dùng | – |
 | `0x60`–`0x6F` | Bài thi, đáp án, kết quả | Ngân |
-| `0x70`–`0x7D` | Luyện tập, thống kê, xuất file | Thảo / Nhi |
+| `0x70`–`0x7D` | Luyện tập (`0x70`–`0x79` đã dùng), thống kê, xuất file | Thảo / Nhi |
 | `0x7F` | ERROR | đã có |
 
 Yêu cầu dùng mã **chẵn**, trả lời thành công là mã lẻ ngay sau nó. Mỗi dải 16 mã chứa được 8 lệnh.
@@ -87,6 +87,17 @@ Lệnh trả danh sách (`room.list`, `stats.view`...) không có hàm sẵn: t�
 | `ctx.revokeIn(tx, userId, lý_do)`, `ctx.announceRevoked(kq)` | đẩy một người ra khỏi máy đang dùng. Gọi `revokeIn` sau câu SQL cuối của transaction, `announceRevoked` sau khi COMMIT; mẫu ở [accounts.js](accounts.js) |
 | `payload` | JSON client gửi, có thể là `null` hoặc sai kiểu: handler tự kiểm |
 | `throw new RequestError('MA_LOI', { ... })` | trả `ERROR` cho client. Lỗi khác thì client nhận `SERVICE_UNAVAILABLE` |
+
+## Log trên terminal
+
+Không dùng `console.log` trong backend; gọi [log.js](log.js) để mọi dòng cùng dạng với gateway:
+
+```js
+const log = require('./log');
+log.info('ROOM', 'room scheduler started');   // info, ok, warn, error
+```
+
+Màu chỉ có khi in ra terminal; ghi ra file thì không màu và có thêm ngày. Tắt màu: `NO_COLOR=1`. Không đưa payload, mật khẩu, token hay đáp án vào log.
 
 ## Ghi log hoạt động
 

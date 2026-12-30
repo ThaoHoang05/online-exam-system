@@ -42,7 +42,15 @@ function ThumbMascot({ index }: { index: number }) {
   return <ChiiBear size={66} mood="study" />;
 }
 
-export function TeacherRoomsGrid() {
+export function TeacherRoomsGrid({
+  scope = "MINE",
+  basePath = "/teacher/rooms",
+  title = "Phòng thi của tôi",
+}: {
+  scope?: "MINE" | "ALL";
+  basePath?: string;
+  title?: string;
+} = {}) {
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [systemActiveSlots, setSystemActiveSlots] = useState(0);
   const [maxRunningRooms, setMaxRunningRooms] = useState<number>(ROOM_LIMITS.MAX_CONCURRENT_ROOMS);
@@ -57,7 +65,7 @@ export function TeacherRoomsGrid() {
   const fetchRooms = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const res = await listRooms({ scope: "MINE" });
+      const res = await listRooms({ scope });
       setRooms(res.rooms);
       setSystemActiveSlots(res.systemActiveSlots);
       setMaxRunningRooms(res.maxRunningRooms || ROOM_LIMITS.MAX_CONCURRENT_ROOMS);
@@ -67,7 +75,7 @@ export function TeacherRoomsGrid() {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
     void fetchRooms(false);
@@ -126,8 +134,8 @@ export function TeacherRoomsGrid() {
   return (
     <div className={cardStyles.page}>
       <div className={cardStyles.pageTitleRow}>
-        <h1 className={cardStyles.pageTitle}>Phòng thi của tôi</h1>
-        <Link href="/teacher/rooms/create" className="cute-btn cute-btn-primary">
+        <h1 className={cardStyles.pageTitle}>{title}</h1>
+        <Link href={`${basePath}/create`} className="cute-btn cute-btn-primary">
           + Tạo phòng thi
         </Link>
       </div>
@@ -163,7 +171,7 @@ export function TeacherRoomsGrid() {
                   return (
                     <Link
                       key={room.id}
-                      href={`/teacher/rooms/${room.id}`}
+                      href={`${basePath}/${room.id}`}
                       className={`${cardStyles.rowCard} animate-pop`}
                     >
                       <div className={cardStyles.rowThumb} style={{ background: accent.bg }}>

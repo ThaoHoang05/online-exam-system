@@ -1,5 +1,6 @@
 'use strict';
 const ACTIONS = require('./audit-actions');
+const log = require('./log');
 
 const SECRET = /password|token|answer|key|hash/i;
 const redact = (details) => JSON.stringify(details, (name, value) => (SECRET.test(name) ? '[redacted]' : value));
@@ -11,14 +12,14 @@ const redact = (details) => JSON.stringify(details, (name, value) => (SECRET.tes
  */
 async function audit(ctx, action, { entityType = null, entityId = null, result = 'SUCCESS', details = {} } = {}) {
   // Vẫn ghi: mất dòng log tệ hơn sai tên. harness.js cho kiểm thử fail khi thấy dòng này
-  if (!ACTIONS.includes(action)) console.error(`audit: unknown action ${action}`);
+  if (!ACTIONS.includes(action)) log.error('AUDIT', `audit: unknown action ${action}`);
   try {
     await ctx.db.query(
       `INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, result, client_ip, details)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       [ctx.user?.id ?? null, action, entityType, entityId, result, ctx.ip ?? null, redact(details)]);
   } catch (e) {
-    console.error(`audit log failed: ${action} ${e.code ?? e.name}`);   // không in message: có thể chứa dữ liệu
+    log.error('AUDIT', `audit log failed: ${action} ${e.code ?? e.name}`);   // không in message: có thể chứa dữ liệu
   }
 }
 

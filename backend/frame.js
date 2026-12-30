@@ -1,14 +1,17 @@
 'use strict';
 /*
  * Bộ đóng gói / cắt frame bằng JavaScript, cùng định dạng với frame.h:
- *   [length 4 byte BE][type 1 byte][corrId 4 byte BE][payload]
- *   length = 5 + độ dài payload
- * Dùng chung cho backend (Node.js) và sau này cho Electron main process.
+ *   [length 4 byte BE][type 1 byte][corrId 4 byte BE][SHA-256 32 byte][payload]
+ *   length = 37 + độ dài payload; SHA-256 tính trên 9 byte đầu nối với payload
+ * Dùng chung cho backend (Node.js) và Electron main process.
  * Quy ước nhóm: sửa định dạng thì sửa cùng lúc frame.h, frame.c và file này.
  */
 
-const HEADER_SIZE = 9;
-const MIN_LENGTH = 5;
+const crypto = require('node:crypto');
+
+const HASH_OFFSET = 9;
+const HEADER_SIZE = HASH_OFFSET + 32;
+const MIN_LENGTH = HEADER_SIZE - 4;
 const CLIENT_MAX_PAYLOAD = 1024 * 1024;      // FRAME_MAX_PAYLOAD
 const IPC_MAX_PAYLOAD = 16 * 1024 * 1024;    // IPC_MAX_PAYLOAD
 
@@ -55,6 +58,15 @@ const MSG = Object.freeze({
   ATTEMPT_SUBMIT: 0x66, ATTEMPT_SUBMIT_OK: 0x67,
   ATTEMPT_RESULT: 0x68, ATTEMPT_RESULT_OK: 0x69,
 
+  PRACTICE_OVERVIEW: 0x70, PRACTICE_OVERVIEW_OK: 0x71,
+  PRACTICE_START: 0x72, PRACTICE_START_OK: 0x73,
+  PRACTICE_GET: 0x74, PRACTICE_GET_OK: 0x75,
+  PRACTICE_SAVE_ANSWER: 0x76, PRACTICE_SAVE_ANSWER_OK: 0x77,
+  PRACTICE_SUBMIT: 0x78, PRACTICE_SUBMIT_OK: 0x79,
+
+  STATS_STUDENT: 0x7a, STATS_STUDENT_OK: 0x7b,
+  STATS_ROOM: 0x7c, STATS_ROOM_OK: 0x7d,
+
   ERROR: 0x7f,
   IPC_SEND: 0x50, IPC_CONN_OPEN: 0x51, IPC_CONN_CLOSE: 0x52,
 });
@@ -66,6 +78,10 @@ const RANGE = Object.freeze({
   BIZ2_FIRST: 0x60, BIZ2_LAST: 0x7e,    // yêu cầu nghiệp vụ (tiếp)
 });
 
+/** SHA-256 của một frame hoàn chỉnh, bỏ qua chính ô chứa mã băm. */
+const frameHash = (frame) => crypto.createHash('sha256')
+  .update(frame.subarray(0, HASH_OFFSET)).update(frame.subarray(HEADER_SIZE)).digest();
+
 /** Đóng gói một frame. payload: Buffer hoặc string (UTF-8). */
 function encodeFrame(type, corrId, payload) {
   const body = Buffer.isBuffer(payload) ? payload : Buffer.from(payload ?? '', 'utf8');
@@ -74,12 +90,13 @@ function encodeFrame(type, corrId, payload) {
   out.writeUInt8(type, 4);
   out.writeUInt32BE(corrId >>> 0, 5);
   body.copy(out, HEADER_SIZE);
+  frameHash(out).copy(out, HASH_OFFSET);
   return out;
 }
 
 /**
  * Giữ byte dở giữa các lần nhận. push(chunk) trả về mảng frame hoàn chỉnh.
- * Ném lỗi khi độ dài sai: phía gọi phải đóng kết nối (không còn biết frame sau ở đâu).
+ * Ném lỗi khi độ dài sai hoặc SHA-256 không khớp: phía gọi phải đóng kết nối (không còn biết frame sau ở đâu).
  */
 class FrameDecoder {
   constructor(maxPayload = IPC_MAX_PAYLOAD) {
@@ -102,10 +119,12 @@ class FrameDecoder {
         throw new Error(`bad frame length ${length}`);
       }
       if (buf.length - off - 4 < length) break;            // thân chưa đủ
+      const frame = buf.subarray(off, off + 4 + length);
+      if (!frameHash(frame).equals(frame.subarray(HASH_OFFSET, HEADER_SIZE))) throw new Error('bad frame SHA-256');
       frames.push({
-        type: buf.readUInt8(off + 4),
-        corrId: buf.readUInt32BE(off + 5),
-        payload: buf.subarray(off + HEADER_SIZE, off + 4 + length),
+        type: frame.readUInt8(4),
+        corrId: frame.readUInt32BE(5),
+        payload: frame.subarray(HEADER_SIZE),
       });
       off += 4 + length;
     }

@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { ChiiBear, SparkleIcon } from "@/components/mascot/Mascots";
@@ -15,7 +14,6 @@ import {
 import styles from "./profile.module.css";
 
 type LoginResponse = {
-  token: string;
   mustChangePassword: boolean;
   user: AuthUser;
 };
@@ -74,7 +72,6 @@ export function AuthView({ mode }: { mode: "login" | "register" }) {
       }
 
       setAuthSession({
-        token: res.data.token,
         mustChangePassword: res.data.mustChangePassword,
         user: res.data.user,
       });
@@ -153,22 +150,8 @@ export function AuthView({ mode }: { mode: "login" | "register" }) {
           )}
         </form>
 
-        <p style={{ margin: 0, textAlign: "center", fontSize: "0.92rem", fontWeight: 700, color: "var(--ink-muted)" }}>
-          {mode === "login" ? (
-            <>
-              Chưa có tài khoản?{" "}
-              <Link href="/register" style={{ color: "var(--pink-dark)", fontWeight: 800 }}>
-                Thông tin đăng ký
-              </Link>
-            </>
-          ) : (
-            <>
-              Đã có tài khoản?{" "}
-              <Link href="/login" style={{ color: "var(--pink-dark)", fontWeight: 800 }}>
-                Quay lại đăng nhập
-              </Link>
-            </>
-          )}
+        <p style={{ margin: 0, textAlign: "center", fontSize: "0.88rem", fontWeight: 700, color: "var(--ink-muted)" }}>
+          Tài khoản do Quản trị viên cấp. Quên mật khẩu? Vui lòng liên hệ Admin.
         </p>
       </div>
     </div>

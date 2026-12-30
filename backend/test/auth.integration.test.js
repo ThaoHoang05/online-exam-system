@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const bcrypt = require('bcrypt');
 const { MSG } = require('../frame');
-const { setup, skip, expectError, sha256, sleep, PW } = require('./harness');
+const { setup, skip, expectError, sha256, sleep, PW, NO_SUCH_CMD } = require('./harness');
 
 test('dang nhap, dang xuat, doi mat khau', { skip }, async (t) => {
   const { db, one, connect, opened, secrets, addUser, startExam, expectLogin, readLogs } = await setup(t);
@@ -24,8 +24,8 @@ test('dang nhap, dang xuat, doi mat khau', { skip }, async (t) => {
     const old = await one('SELECT revoke_reason FROM user_sessions WHERE user_id = $1 AND revoked_at IS NOT NULL', [id]);
     assert.equal(old.revoke_reason, 'NEW_LOGIN');
     // Kết nối đầu mất quyền ngay khi máy khác đăng nhập
-    expectError(await opened[0].request(0x30), 'UNAUTHENTICATED');
-    expectError(await opened[1].request(0x30), 'UNKNOWN_TYPE');
+    expectError(await opened[0].request(NO_SUCH_CMD), 'UNAUTHENTICATED');
+    expectError(await opened[1].request(NO_SUCH_CMD), 'UNKNOWN_TYPE');
   });
 
   await t.test('sai ten va sai mat khau tra cung mot loi; thieu truong -> BAD_REQUEST', async () => {
@@ -93,7 +93,7 @@ test('dang nhap, dang xuat, doi mat khau', { skip }, async (t) => {
     expectLogin(await victim.login('nan'));
     const evil = await connect();
     expectError(await evil.request(MSG.AUTH_LOGOUT, `1,"connId":${connId}`), 'BAD_REQUEST');
-    expectError(await victim.request(0x30), 'UNKNOWN_TYPE');   // nạn nhân vẫn đang đăng nhập
+    expectError(await victim.request(NO_SUCH_CMD), 'UNKNOWN_TYPE');   // nạn nhân vẫn đang đăng nhập
   });
 
   await t.test('lan dau: bi chan toi khi doi mat khau; doi xong token cu mat hieu luc', async () => {
@@ -105,7 +105,7 @@ test('dang nhap, dang xuat, doi mat khau', { skip }, async (t) => {
     const r = await c.login('moi');
     expectLogin(r);
     assert.equal(r.body.mustChangePassword, true);
-    for (const type of [MSG.ECHO, 0x30]) expectError(await c.request(type), 'PASSWORD_CHANGE_REQUIRED');
+    for (const type of [MSG.ECHO, NO_SUCH_CMD]) expectError(await c.request(type), 'PASSWORD_CHANGE_REQUIRED');
     assert.equal((await c.request(MSG.PING)).type, MSG.PONG);
     expectError(await change('sai', next), 'WRONG_CURRENT_PASSWORD');
     expectError(await change(PW, 'yeu'), 'WEAK_PASSWORD');
@@ -114,7 +114,7 @@ test('dang nhap, dang xuat, doi mat khau', { skip }, async (t) => {
 
     const s = await one('SELECT revoke_reason FROM user_sessions WHERE token_hash = $1', [sha256(r.body.token)]);
     assert.equal(s.revoke_reason, 'PASSWORD_CHANGED');
-    expectError(await c.request(0x30), 'UNAUTHENTICATED');
+    expectError(await c.request(NO_SUCH_CMD), 'UNAUTHENTICATED');
     expectError(await c.login('moi'), 'INVALID_CREDENTIALS');
     const again = await c.login('moi', next);
     expectLogin(again);
@@ -128,7 +128,7 @@ test('dang nhap, dang xuat, doi mat khau', { skip }, async (t) => {
     const c = await connect();
     expectLogin(await c.login('thi'));
     expectError(await c.request(MSG.AUTH_CHANGE_PW, { currentPassword: PW, newPassword: 'khacnhau1' }), 'IN_EXAM');
-    expectError(await c.request(0x30), 'UNKNOWN_TYPE');   // vẫn còn đăng nhập
+    expectError(await c.request(NO_SUCH_CMD), 'UNKNOWN_TYPE');   // vẫn còn đăng nhập
   });
 
   await t.test('dang xuat thu hoi phien; mat ket noi thi khong', async () => {
@@ -139,7 +139,7 @@ test('dang nhap, dang xuat, doi mat khau', { skip }, async (t) => {
     assert.equal((await c.request(MSG.AUTH_LOGOUT)).type, MSG.AUTH_LOGOUT_OK);
     const reason = (tok) => one('SELECT revoked_at, revoke_reason FROM user_sessions WHERE token_hash = $1', [sha256(tok)]);
     assert.equal((await reason(a.body.token)).revoke_reason, 'LOGOUT');
-    expectError(await c.request(0x30), 'UNAUTHENTICATED');
+    expectError(await c.request(NO_SUCH_CMD), 'UNAUTHENTICATED');
     const b = await c.login('ra');
     expectLogin(b);
     c.close();

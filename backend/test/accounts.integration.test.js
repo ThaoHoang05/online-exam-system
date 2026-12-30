@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { MSG } = require('../frame');
-const { setup, skip, expectError, sleep, PW } = require('./harness');
+const { setup, skip, expectError, sleep, PW, NO_SUCH_CMD } = require('./harness');
 
 const HEADER = 'login_name,display_name,student_no,email';
 const csvOf = (...lines) => [HEADER, ...lines].join('\n');
@@ -60,7 +60,7 @@ test('quan ly tai khoan', { skip }, async (t) => {
       const l = await c.login(x.loginName, x.tempPassword);
       expectLogin(l);
       assert.equal(l.body.mustChangePassword, true);
-      expectError(await c.request(0x30), 'PASSWORD_CHANGE_REQUIRED');
+      expectError(await c.request(NO_SUCH_CMD), 'PASSWORD_CHANGE_REQUIRED');
     }));
 
     const again = await importCsv(csv);
@@ -147,7 +147,7 @@ test('quan ly tai khoan', { skip }, async (t) => {
       const n = await waitPush(c);
       assert.deepEqual(n.body, { kind: 'SESSION_REVOKED', reason });
       assert.ok(n.at - t0 <= 2000);
-      expectError(await c.request(0x30), 'UNAUTHENTICATED');
+      expectError(await c.request(NO_SUCH_CMD), 'UNAUTHENTICATED');
     }
     expectError(await (await connect()).login('dangdung'), 'ACCOUNT_LOCKED');
     await db.query(`UPDATE users SET locked_until = now() + interval '1 hour', failed_login_count = 3 WHERE id = $1`, [id]);
@@ -155,7 +155,7 @@ test('quan ly tai khoan', { skip }, async (t) => {
     assert.deepEqual([user.status, user.lockedUntil], ['ACTIVE', null]);
     const c = await signIn('dangdung');
     await change(id, 'setRole', 'TEACHER');      // vai trò không đổi: không đẩy ra, không ghi log
-    expectError(await c.request(0x30), 'UNKNOWN_TYPE');
+    expectError(await c.request(NO_SUCH_CMD), 'UNKNOWN_TYPE');
 
     assert.deepEqual(await audits('account.set_role', id), byAdmin({ from: 'STUDENT', to: 'TEACHER' }));
     assert.deepEqual(await audits('account.lock', id), byAdmin());
@@ -180,7 +180,7 @@ test('quan ly tai khoan', { skip }, async (t) => {
     assert.deepEqual((await waitPush(c)).body, { kind: 'SESSION_REVOKED', reason: 'PASSWORD_RESET' });
     expectError(await c.login('quenpw'), 'INVALID_CREDENTIALS');
     expectLogin(await c.login('quenpw', tempPassword));
-    expectError(await c.request(0x30), 'PASSWORD_CHANGE_REQUIRED');
+    expectError(await c.request(NO_SUCH_CMD), 'PASSWORD_CHANGE_REQUIRED');
     secrets.push('matkhaumoi7');
     assert.equal((await c.request(MSG.AUTH_CHANGE_PW, { currentPassword: tempPassword, newPassword: 'matkhaumoi7' })).type, MSG.AUTH_CHANGE_PW_OK);
     assert.deepEqual(await audits('account.reset_password', id), byAdmin());
@@ -199,7 +199,7 @@ test('quan ly tai khoan', { skip }, async (t) => {
     await startExam(used);
     const d = await signIn('coroi');
     await changeError({ userId: used, op: 'delete' }, 'HAS_HISTORY');
-    expectError(await d.request(0x30), 'UNKNOWN_TYPE');
+    expectError(await d.request(NO_SUCH_CMD), 'UNKNOWN_TYPE');
     assert.equal(d.pushed.length, 0);
     assert.deepEqual(await audits('account.delete', used), []);
   });
