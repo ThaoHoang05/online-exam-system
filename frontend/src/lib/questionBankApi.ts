@@ -1,6 +1,7 @@
 import { formatExamError, MSG, sendExamRequest } from "./examClient";
 import type { DifficultyLevel, QuestionBlock } from "@/features/student/data";
 import type { QuestionBankKind } from "@/features/teacher/teacherData";
+import type { QuestionParamSpec } from "./paramEngine";
 
 export type DiffCounts = {
   EASY: number;
@@ -67,6 +68,7 @@ export type QuestionItem = {
   contentBlocks: QuestionBlock[];
   options: Array<{ id: string; label: string; content: QuestionBlock[] }>;
   answerKey: { optionIds: string[] };
+  paramSpec?: QuestionParamSpec | null;
   explanation: string | null;
   visibility: "VISIBLE" | "HIDDEN";
   usedInExam: boolean;
@@ -155,6 +157,7 @@ export async function createQuestion(payload: {
   contentBlocks: QuestionBlock[];
   options: Array<{ id: string; text: string }>;
   answerKey: { optionIds: string[] };
+  paramSpec?: QuestionParamSpec | null;
   explanation?: string;
 }): Promise<QuestionItem> {
   const res = await sendExamRequest<{ question: QuestionItem }>(MSG.QUESTION_CREATE, payload);
@@ -169,6 +172,7 @@ export async function createQuestionsBatch(
     contentBlocks: QuestionBlock[];
     options: Array<{ id: string; text: string }>;
     answerKey: { optionIds: string[] };
+    paramSpec?: QuestionParamSpec | null;
     explanation?: string;
   }>
 ): Promise<number> {
@@ -191,6 +195,7 @@ export async function updateQuestion(payload: {
   contentBlocks: QuestionBlock[];
   options: Array<{ id: string; text: string }>;
   answerKey: { optionIds: string[] };
+  paramSpec?: QuestionParamSpec | null;
   explanation?: string;
 }): Promise<{ question: QuestionItem; versioned: boolean }> {
   const res = await sendExamRequest<{ question: QuestionItem; versioned: boolean }>(

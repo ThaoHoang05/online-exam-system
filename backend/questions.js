@@ -9,6 +9,7 @@ const { audit } = require('./audit');
 const { register } = require('./auth/registry');
 const { assertUuid, assertQuestionOwner, assertQuestionUnused } = require('./auth/scope');
 const { DIFFICULTIES, OPTION_LABELS, VALID_QUESTION_SQL, checkMatrix } = require('./question-selector');
+const { isParameterizedSpec, normalizeParamSpec, validateParameterizedQuestion } = require('./param-engine');
 
 const PAGE_SIZE = 20;
 const BANKS = ['EXAM', 'PRACTICE'];
@@ -112,7 +113,29 @@ function validateQuestionPayload(body) {
     explanation = trimmed || null;
   }
 
-  return { topicId: body.topicId, bank, difficulty, questionType, contentBlocks, options, answerKey, explanation };
+  let paramSpec = {};
+  if (body?.paramSpec !== undefined && body?.paramSpec !== null) {
+    if (typeof body.paramSpec !== 'object' || Array.isArray(body.paramSpec)) {
+      throw badRequest({ errors: [{ field: 'paramSpec', code: 'INVALID' }] });
+    }
+    if (isParameterizedSpec(body.paramSpec)) {
+      const check = validateParameterizedQuestion({
+        contentBlocks,
+        options,
+        explanation,
+        paramSpec: body.paramSpec,
+      });
+      if (!check.ok) {
+        throw new RequestError('INVALID_PARAM_QUESTION', {
+          message: check.error,
+          sampleMssv: check.sampleMssv ?? null,
+        });
+      }
+      paramSpec = check.spec;
+    }
+  }
+
+  return { topicId: body.topicId, bank, difficulty, questionType, contentBlocks, options, answerKey, explanation, paramSpec };
 }
 
 async function assertIsLeafTopic(db, topicId) {
@@ -123,7 +146,7 @@ async function assertIsLeafTopic(db, topicId) {
 
 const QUESTION_SELECT = `
   q.id, q.topic_id, q.author_id, q.bank, q.difficulty, q.question_type,
-  q.content_blocks, q.options, q.answer_key, q.explanation, q.visibility,
+  q.content_blocks, q.options, q.answer_key, q.param_spec, q.explanation, q.visibility,
   q.used_in_exam, q.version, q.replaces_id, q.created_at, q.updated_at,
   u.display_name AS author_name, u.login_name AS author_login,
   t.name AS topic_name, ch.id AS chapter_id, ch.name AS chapter_name,
@@ -158,6 +181,14 @@ function formatQuestion(r) {
       content: o.content,
     })),
     answerKey: r.answer_key,
+    paramSpec: (() => {
+      if (!isParameterizedSpec(r.param_spec)) return null;
+      try {
+        return normalizeParamSpec(r.param_spec);
+      } catch {
+        return null;
+      }
+    })(),
     explanation: r.explanation,
     visibility: r.visibility,
     usedInExam: r.used_in_exam,
@@ -238,12 +269,13 @@ async function createQuestions(ctx, body) {
     const ids = [];
     for (const p of parsed) {
       const { rows: [row] } = await tx.query(
-        `INSERT INTO questions (topic_id, author_id, bank, difficulty, question_type, content_blocks, options, answer_key, explanation)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9)
+        `INSERT INTO questions (topic_id, author_id, bank, difficulty, question_type, content_blocks, options, answer_key, explanation, param_spec)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9, $10::jsonb)
          RETURNING id`,
         [
           p.topicId, ctx.user.id, p.bank, p.difficulty, p.questionType,
-          JSON.stringify(p.contentBlocks), JSON.stringify(p.options), JSON.stringify(p.answerKey), p.explanation,
+          JSON.stringify(p.contentBlocks), JSON.stringify(p.options), JSON.stringify(p.answerKey),
+          p.explanation, JSON.stringify(p.paramSpec),
         ],
       );
       ids.push(row.id);
@@ -285,11 +317,12 @@ async function updateQuestion(ctx, body) {
         `UPDATE questions
          SET topic_id = $2, bank = $3, difficulty = $4, question_type = $5,
              content_blocks = $6::jsonb, options = $7::jsonb, answer_key = $8::jsonb,
-             explanation = $9, updated_at = now()
+             explanation = $9, param_spec = $10::jsonb, updated_at = now()
          WHERE id = $1`,
         [
           cur.id, p.topicId, p.bank, p.difficulty, p.questionType,
-          JSON.stringify(p.contentBlocks), JSON.stringify(p.options), JSON.stringify(p.answerKey), p.explanation,
+          JSON.stringify(p.contentBlocks), JSON.stringify(p.options), JSON.stringify(p.answerKey),
+          p.explanation, JSON.stringify(p.paramSpec),
         ],
       );
       return { newId: cur.id, versioned: false };
@@ -299,14 +332,15 @@ async function updateQuestion(ctx, body) {
     const { rows: [next] } = await tx.query(
       `INSERT INTO questions (
          topic_id, author_id, bank, difficulty, question_type,
-         content_blocks, options, answer_key, explanation,
+         content_blocks, options, answer_key, explanation, param_spec,
          visibility, used_in_exam, version, replaces_id
        )
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9, 'VISIBLE', false, $10, $11)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9, $10::jsonb, 'VISIBLE', false, $11, $12)
        RETURNING id`,
       [
         p.topicId, cur.author_id, p.bank, p.difficulty, p.questionType,
-        JSON.stringify(p.contentBlocks), JSON.stringify(p.options), JSON.stringify(p.answerKey), p.explanation,
+        JSON.stringify(p.contentBlocks), JSON.stringify(p.options), JSON.stringify(p.answerKey),
+        p.explanation, JSON.stringify(p.paramSpec),
         cur.version + 1, cur.id,
       ],
     );

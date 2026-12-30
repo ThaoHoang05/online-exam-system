@@ -89,8 +89,8 @@ async function start(ctx, body) {
   if (!getSettings().practice_enabled) throw new RequestError('PRACTICE_DISABLED');
 
   const attemptId = await ctx.transaction(async (tx) => {
-    // Khóa dòng user: bấm hai lần liền nhau không tạo ra hai lượt
-    await tx.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [ctx.user.id]);
+    // Khóa dòng user: bấm hai lần liền nhau không tạo ra hai lượt (kèm lấy student_no cho câu hỏi tham số MSSV)
+    const { rows: [userRow] } = await tx.query('SELECT student_no FROM users WHERE id = $1 FOR NO KEY UPDATE', [ctx.user.id]);
     const { rows: [open] } = await tx.query(
       `SELECT id FROM attempts WHERE kind = 'PRACTICE' AND user_id = $1 AND status = 'IN_PROGRESS'`, [ctx.user.id]);
     if (open) throw new RequestError('PRACTICE_IN_PROGRESS', { attemptId: open.id });
@@ -102,15 +102,21 @@ async function start(ctx, body) {
     if (topics.some((t) => t.subject_id !== topics[0].subject_id)) throw badRequest('topicIds');   // mỗi lượt thuộc đúng một môn
 
     const matrix = await drawMatrix(tx, ids, difficulty ? [difficulty] : DIFFICULTIES, count);
-    const { paperQuestions, gradingKeys, paperFingerprint, selectedIds } = await selectQuestionsForPaper(tx, { bank: 'PRACTICE', matrix });
-    const { rows: explained } = await tx.query('SELECT id, explanation FROM questions WHERE id = ANY($1::uuid[])', [selectedIds]);
-    for (const { id, explanation } of explained) gradingKeys[id] = { ...gradingKeys[id], explanation };
+    const { paperQuestions, gradingKeys, paperFingerprint, selectedIds, paramValues, explanations } = await selectQuestionsForPaper(tx, {
+      bank: 'PRACTICE',
+      matrix,
+      studentNo: userRow?.student_no ?? null,
+      userId: ctx.user.id,
+    });
+    for (const id of selectedIds) {
+      gradingKeys[id] = { ...gradingKeys[id], explanation: explanations[id] ?? null };
+    }
 
     const { rows: [a] } = await tx.query(
-      `INSERT INTO attempts (kind, user_id, topic_id, status, started_at, total_count, paper_questions, grading_keys, paper_fingerprint)
-       VALUES ('PRACTICE', $1, $2, 'IN_PROGRESS', now(), $3, $4, $5, $6) RETURNING id`,
+      `INSERT INTO attempts (kind, user_id, topic_id, status, started_at, total_count, paper_questions, grading_keys, paper_fingerprint, param_values)
+       VALUES ('PRACTICE', $1, $2, 'IN_PROGRESS', now(), $3, $4, $5, $6, $7::jsonb) RETURNING id`,
       [ctx.user.id, ids.length === 1 ? ids[0] : topics[0].subject_id, count,
-        JSON.stringify(paperQuestions), JSON.stringify(gradingKeys), paperFingerprint]);
+        JSON.stringify(paperQuestions), JSON.stringify(gradingKeys), paperFingerprint, JSON.stringify(paramValues ?? {})]);
     return a.id;
   });
   return view(ctx.db, attemptId);

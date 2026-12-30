@@ -242,6 +242,10 @@ export function formatExamError(code?: string, data?: Record<string, unknown>): 
       return "Bạn còn một lượt luyện tập đang dở, hãy làm tiếp hoặc nộp lượt đó trước.";
     case "PRACTICE_SUBMITTED":
       return "Lượt luyện tập này đã nộp, không thể thay đổi.";
+    case "INVALID_PARAM_QUESTION":
+      return typeof data?.message === "string"
+        ? data.message
+        : "Công thức câu hỏi tham số hóa theo MSSV chưa hợp lệ.";
     case "BAD_REQUEST":
       if (data?.reason === "START_IN_PAST") return "Thời gian mở phòng đã qua, hãy chọn giờ sau thời điểm hiện tại.";
       if (typeof data?.field === "string") {

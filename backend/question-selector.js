@@ -6,6 +6,7 @@
 const crypto = require('node:crypto');
 const { RequestError } = require('./errors');
 const { assertUuid } = require('./auth/scope');
+const { isParameterizedSpec, renderParameterizedQuestion } = require('./param-engine');
 
 const BANKS = ['EXAM', 'PRACTICE'];
 const DIFFICULTIES = ['EASY', 'MEDIUM', 'HARD'];
@@ -114,7 +115,16 @@ async function checkMatrix(db, { bank = 'EXAM', matrix: rawMatrix }) {
  */
 async function selectQuestionsForPaper(
   tx,
-  { bank = 'EXAM', matrix: rawMatrix, markUsedInExam = false, shuffleQuestions = true, shuffleOptions = true, rng = Math.random },
+  {
+    bank = 'EXAM',
+    matrix: rawMatrix,
+    markUsedInExam = false,
+    shuffleQuestions = true,
+    shuffleOptions = true,
+    rng = Math.random,
+    studentNo = null,
+    userId = null,
+  },
 ) {
   const check = await checkMatrix(tx, { bank, matrix: rawMatrix });
   if (!check.ok) {
@@ -125,7 +135,7 @@ async function selectQuestionsForPaper(
   const topicIds = matrix.map((m) => m.topicId);
 
   const { rows: poolRows } = await tx.query(
-    `SELECT id, topic_id, difficulty, question_type, content_blocks, options, answer_key, version, points
+    `SELECT id, topic_id, difficulty, question_type, content_blocks, options, answer_key, param_spec, explanation, version, points
      FROM questions
      WHERE bank = $1
        AND visibility = 'VISIBLE'
@@ -176,8 +186,35 @@ async function selectQuestionsForPaper(
 
   const ordered = shuffleQuestions ? shuffleArray(selected, rng) : selected;
   const gradingKeys = {};
+  const paramValues = {};
+  const explanations = {};
+
   const paperQuestions = ordered.map((q) => {
-    const opts = shuffleOptions ? shuffleArray(q.options, rng) : q.options.slice();
+    let contentBlocks = q.content_blocks;
+    let rawOptions = q.options;
+    let renderedExplanation = q.explanation ?? null;
+
+    if (isParameterizedSpec(q.param_spec)) {
+      const rendered = renderParameterizedQuestion(
+        {
+          contentBlocks: q.content_blocks,
+          options: q.options,
+          explanation: q.explanation,
+          paramSpec: q.param_spec,
+        },
+        studentNo,
+        userId,
+      );
+      contentBlocks = rendered.contentBlocks;
+      rawOptions = rendered.options;
+      renderedExplanation = rendered.explanation;
+      if (rendered.resolvedVars) {
+        paramValues[q.id] = rendered.resolvedVars;
+      }
+    }
+
+    explanations[q.id] = renderedExplanation;
+    const opts = shuffleOptions ? shuffleArray(rawOptions, rng) : rawOptions.slice();
     gradingKeys[q.id] = q.answer_key;
     return {
       id: q.id,
@@ -186,7 +223,7 @@ async function selectQuestionsForPaper(
       difficulty: q.difficulty,
       points: Number(q.points ?? 1),
       questionType: q.question_type,
-      contentBlocks: q.content_blocks,
+      contentBlocks,
       options: opts.map((opt, idx) => ({
         id: opt.id,
         label: OPTION_LABELS[idx] ?? String(idx + 1),
@@ -196,12 +233,12 @@ async function selectQuestionsForPaper(
   });
 
   const fingerprintBase = selected
-    .map((q) => `${q.id}:${q.version}`)
+    .map((q) => (paramValues[q.id] ? `${q.id}:${q.version}:${JSON.stringify(paramValues[q.id])}` : `${q.id}:${q.version}`))
     .sort()
     .join('|');
   const paperFingerprint = crypto.createHash('sha256').update(fingerprintBase).digest('hex');
 
-  return { paperQuestions, gradingKeys, paperFingerprint, selectedIds };
+  return { paperQuestions, gradingKeys, paperFingerprint, selectedIds, paramValues, explanations };
 }
 
 module.exports = {

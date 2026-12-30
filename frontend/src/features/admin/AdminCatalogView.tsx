@@ -429,6 +429,11 @@ export function AdminCatalogView() {
                         <span className="cute-badge" style={{ background: "var(--bg-cream)", borderColor: "var(--border)" }}>
                           {LEVEL_LABELS[q.difficulty]}
                         </span>
+                        {q.paramSpec?.enabled && (
+                          <span className="cute-badge" style={{ background: "#f2ebff", color: "#5e3ca8", borderColor: "#d3befa" }}>
+                            ✨ Tham số MSSV
+                          </span>
+                        )}
                         <span style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--ink-muted)" }}>
                           {q.authorName}
                         </span>

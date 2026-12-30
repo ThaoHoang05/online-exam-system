@@ -20,6 +20,14 @@ import {
   type CatalogSubject,
   type QuestionItem,
 } from "@/lib/questionBankApi";
+import {
+  BUILTIN_VAR_DOCS,
+  containsPlaceholder,
+  normalizeParamSpec,
+  previewParameterizedQuestion,
+  validateParameterizedDraft,
+  type CustomParamVar,
+} from "@/lib/paramEngine";
 import { QuestionImportModal } from "./QuestionImportModal";
 import styles from "./teacher.module.css";
 import { type QuestionBankKind } from "./teacherData";
@@ -83,6 +91,12 @@ export function TeacherTopicQuestionsView({
   const [optValues, setOptValues] = useState<string[]>(["", "", "", ""]);
   const [correctIndices, setCorrectIndices] = useState<number[]>([0]);
   const [explanation, setExplanation] = useState("");
+  const [paramEnabled, setParamEnabled] = useState(false);
+  const [paramVars, setParamVars] = useState<CustomParamVar[]>([]);
+  const [previewMssv, setPreviewMssv] = useState("20230250");
+  const [activeTarget, setActiveTarget] = useState<
+    { kind: "text" } | { kind: "code" } | { kind: "explanation" } | { kind: "opt"; index: number }
+  >({ kind: "text" });
   const [formErr, setFormErr] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -146,6 +160,10 @@ export function TeacherTopicQuestionsView({
     setOptValues(["", "", "", ""]);
     setCorrectIndices([0]);
     setExplanation("");
+    setParamEnabled(false);
+    setParamVars([]);
+    setPreviewMssv("20230250");
+    setActiveTarget({ kind: "text" });
     setFormErr(null);
     setEditorOpen(true);
   }
@@ -167,9 +185,112 @@ export function TeacherTopicQuestionsView({
     const idxs = q.options.map((o, i) => (rightSet.has(o.id) ? i : -1)).filter((i) => i >= 0 && i < MAX_OPTIONS);
     setCorrectIndices(idxs.length > 0 ? idxs : [0]);
     setExplanation(q.explanation ?? "");
+    setParamEnabled(Boolean(q.paramSpec?.enabled));
+    setParamVars(q.paramSpec?.vars?.map((v) => ({ name: v.name, expr: v.expr })) ?? []);
+    setPreviewMssv("20230250");
+    setActiveTarget({ kind: "text" });
     setFormErr(null);
     setEditorOpen(true);
   }
+
+  function insertChipToken(tokenText: string) {
+    if (activeTarget.kind === "text") {
+      setQText((prev) => (prev ? `${prev}${prev.endsWith(" ") ? "" : " "}${tokenText}` : tokenText));
+    } else if (activeTarget.kind === "code") {
+      setQCode((prev) => `${prev}${tokenText}`);
+    } else if (activeTarget.kind === "explanation") {
+      setExplanation((prev) => (prev ? `${prev}${prev.endsWith(" ") ? "" : " "}${tokenText}` : tokenText));
+    } else if (activeTarget.kind === "opt") {
+      setOptValues((prev) => {
+        const idx = activeTarget.index;
+        if (idx < 0 || idx >= prev.length) return prev;
+        const next = [...prev];
+        const cur = next[idx] ?? "";
+        next[idx] = cur ? `${cur}${cur.endsWith(" ") ? "" : " "}${tokenText}` : tokenText;
+        return next;
+      });
+    }
+  }
+
+  function applyParamQuickTemplate(mode: "calc" | "trick") {
+    setParamEnabled(true);
+    if (mode === "calc") {
+      setParamVars([
+        { name: "n", expr: "(d2 % 15) + 8" },
+        { name: "ans", expr: "n * (n - 1) / 2" },
+      ]);
+      if (!qText.trim()) {
+        setQText(
+          "Cho sinh viên MSSV {{mssv}} khảo sát một hệ thống gồm {{n}} nút kết nối đôi một hoàn toàn (Full-mesh). Tổng số liên kết trực tiếp cần thiết là bao nhiêu?"
+        );
+        setOptValues([
+          "{{ans}} liên kết",
+          "{{n * n}} liên kết",
+          "{{n * (n + 1) / 2}} liên kết",
+          "{{2 * n - 1}} liên kết",
+        ]);
+        setCorrectIndices([0]);
+        setExplanation("Số cạnh của đồ thị đầy đủ K_n với n = {{n}} là n*(n-1)/2 = {{ans}} liên kết.");
+      }
+    } else {
+      setParamVars([{ name: "k", expr: "(d2 % 40) + 20" }]);
+      if (!qText.trim()) {
+        setQText(
+          "Máy trạm của sinh viên MSSV {{mssv}} gửi gói tin mang {{k}} byte tải dữ liệu qua mạng sử dụng giao thức IPv6 chuẩn (không có Extension Header). Kích thước phần tiêu đề cố định (Fixed Header) của gói IPv6 đó là bao nhiêu?"
+        );
+        setOptValues([
+          "40 byte",
+          "{{k}} byte",
+          "{{k + 20}} byte",
+          "20 byte",
+        ]);
+        setCorrectIndices([0]);
+        setExplanation("Câu hỏi mẹo: kích thước Fixed Header của IPv6 luôn cố định bằng 40 byte, không phụ thuộc tải {{k}} byte hay MSSV {{mssv}}.");
+      }
+    }
+  }
+
+  function randomizePreviewMssv() {
+    const samples = [
+      "20230250",
+      "20230000",
+      "20230007",
+      "20224589",
+      "20229999",
+      `2023${String(Math.floor(Math.random() * 10000)).padStart(4, "0")}`,
+    ];
+    const candidates = samples.filter((s) => s !== previewMssv);
+    setPreviewMssv(candidates[Math.floor(Math.random() * candidates.length)] ?? "20230250");
+  }
+
+  const unflaggedPlaceholderDetected = useMemo(
+    () =>
+      !paramEnabled &&
+      (containsPlaceholder(qText) ||
+        containsPlaceholder(qCode) ||
+        optValues.some((o) => containsPlaceholder(o)) ||
+        containsPlaceholder(explanation)),
+    [paramEnabled, qText, qCode, optValues, explanation]
+  );
+
+  const liveParamPreview = useMemo(() => {
+    if (!paramEnabled) return null;
+    return previewParameterizedQuestion(
+      { text: qText, code: qCode, options: optValues, explanation, vars: paramVars },
+      previewMssv
+    );
+  }, [paramEnabled, qText, qCode, optValues, explanation, paramVars, previewMssv]);
+
+  const liveParamSafety = useMemo(() => {
+    if (!paramEnabled) return null;
+    return validateParameterizedDraft({
+      text: qText,
+      code: qCode,
+      options: optValues,
+      explanation,
+      vars: paramVars,
+    });
+  }, [paramEnabled, qText, qCode, optValues, explanation, paramVars]);
 
   function toggleCorrectIndex(idx: number) {
     setCorrectIndices((prev) =>
@@ -229,6 +350,22 @@ export function TeacherTopicQuestionsView({
       return;
     }
 
+    let paramSpecPayload = null;
+    if (paramEnabled) {
+      const safety = validateParameterizedDraft({
+        text: textTrim,
+        code: qCode.trim(),
+        options: trimmedOpts,
+        explanation: explanation.trim(),
+        vars: paramVars,
+      });
+      if (!safety.ok) {
+        setFormErr(safety.error ?? "Công thức tham số hóa MSSV chưa hợp lệ.");
+        return;
+      }
+      paramSpecPayload = normalizeParamSpec(paramVars);
+    }
+
     const contentBlocks: QuestionBlock[] = [{ type: "text", value: textTrim }];
     if (qCode.trim()) {
       contentBlocks.push({ type: "code", lang: "c", value: qCode.trim() });
@@ -251,6 +388,7 @@ export function TeacherTopicQuestionsView({
           contentBlocks,
           options,
           answerKey: { optionIds },
+          paramSpec: paramSpecPayload,
           explanation: explanation.trim() || undefined,
         });
         notify(
@@ -266,6 +404,7 @@ export function TeacherTopicQuestionsView({
           contentBlocks,
           options,
           answerKey: { optionIds },
+          paramSpec: paramSpecPayload,
           explanation: explanation.trim() || undefined,
         });
         notify(`Đã thêm câu hỏi vào kho ${qBank === "EXAM" ? "Đề thi" : "Luyện tập"}!`);
@@ -478,13 +617,194 @@ export function TeacherTopicQuestionsView({
             </label>
           </div>
 
+          <div
+            style={{
+              borderRadius: 16,
+              border: `2px solid ${paramEnabled ? "#c9b3f8" : "#ece1da"}`,
+              background: paramEnabled ? "#faf7ff" : "#fcf8f4",
+              padding: "14px 16px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+              <label className={styles.checkLabel} style={{ fontSize: "1rem", fontWeight: 900, color: "#4e2f91" }}>
+                <input
+                  type="checkbox"
+                  className={styles.checkbox}
+                  checked={paramEnabled}
+                  onChange={(e) => setParamEnabled(e.target.checked)}
+                />
+                <span>✨ Tham số hóa đề & đáp án theo MSSV sinh viên</span>
+              </label>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className={`${styles.smallBtn} ${styles.smallBtnBlue}`}
+                  onClick={() => applyParamQuickTemplate("calc")}
+                  title="Điền nhanh mẫu câu hỏi tính toán công thức theo MSSV"
+                >
+                  📐 Mẫu tính toán MSSV
+                </button>
+                <button
+                  type="button"
+                  className={styles.smallBtn}
+                  onClick={() => applyParamQuickTemplate("trick")}
+                  title="Điền nhanh mẫu câu hỏi mẹo (đề gài MSSV nhưng đáp án là hằng số lý thuyết)"
+                >
+                  🎭 Mẫu câu hỏi mẹo
+                </button>
+              </div>
+            </div>
+
+            {unflaggedPlaceholderDetected && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  padding: "8px 12px",
+                  borderRadius: 12,
+                  background: "#fff5d6",
+                  border: "1.5px solid #f0be38",
+                  fontSize: "0.88rem",
+                  fontWeight: 700,
+                  color: "#7c5905",
+                }}
+              >
+                <span>Phát hiện ký hiệu {"{{...}}"} trong nội dung — bật chế độ Tham số hóa để hệ thống tự thay số theo MSSV?</span>
+                <button type="button" className={styles.smallBtn} onClick={() => setParamEnabled(true)}>
+                  Bật ngay
+                </button>
+              </div>
+            )}
+
+            {paramEnabled && (
+              <>
+                <div style={{ fontSize: "0.86rem", fontWeight: 700, color: "#5f4b7a", lineHeight: 1.45 }}>
+                  Bấm vào chip bên dưới để chèn biến vào ô đang chọn (<strong>
+                    {activeTarget.kind === "text"
+                      ? "Nội dung câu hỏi"
+                      : activeTarget.kind === "code"
+                        ? "Đoạn code"
+                        : activeTarget.kind === "explanation"
+                          ? "Giải thích"
+                          : `Phương án ${LABELS[activeTarget.index] ?? activeTarget.index + 1}`}
+                  </strong>), hoặc gõ trực tiếp biểu thức như <code>{"{{2^(32 - p) - 2}}"}</code>. Khi rút đề, máy chủ tự tính ra số cụ thể cho từng MSSV.
+                </div>
+
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <span style={{ fontSize: "0.82rem", fontWeight: 800, color: "#4e2f91" }}>Chèn nhanh:</span>
+                  {BUILTIN_VAR_DOCS.map((b) => (
+                    <button
+                      key={b.name}
+                      type="button"
+                      title={b.hint}
+                      onClick={() => insertChipToken(b.label)}
+                      style={{
+                        padding: "4px 10px",
+                        borderRadius: 999,
+                        border: "1.5px solid #cdb8f7",
+                        background: "#fff",
+                        color: "#4e2f91",
+                        fontFamily: "ui-monospace, Consolas, monospace",
+                        fontSize: "0.84rem",
+                        fontWeight: 800,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {b.label}
+                    </button>
+                  ))}
+                  {paramVars
+                    .filter((v) => v.name.trim())
+                    .map((v, vi) => (
+                      <button
+                        key={`${v.name}-${vi}`}
+                        type="button"
+                        title={`Biến tự đặt: ${v.name} = ${v.expr}`}
+                        onClick={() => insertChipToken(`{{${v.name.trim()}}}`)}
+                        style={{
+                          padding: "4px 10px",
+                          borderRadius: 999,
+                          border: "1.5px solid #8ac9e8",
+                          background: "#eef8fd",
+                          color: "#14577a",
+                          fontFamily: "ui-monospace, Consolas, monospace",
+                          fontSize: "0.84rem",
+                          fontWeight: 800,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {`{{${v.name.trim()}}}`}
+                      </button>
+                    ))}
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                    <span style={{ fontSize: "0.88rem", fontWeight: 800, color: "#4e2f91" }}>
+                      Biến công thức phụ (tùy chọn · toán tử: <code>+ - * / % ^</code> · hàm: <code>floor, ceil, round, abs, min, max, log2, pow, gcd</code>)
+                    </span>
+                    <button
+                      type="button"
+                      className={`${styles.smallBtn} ${styles.smallBtnBlue}`}
+                      onClick={() => setParamVars((prev) => [...prev, { name: "", expr: "" }])}
+                    >
+                      + Thêm biến phụ
+                    </button>
+                  </div>
+
+                  {paramVars.map((v, vi) => (
+                    <div key={vi} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                      <input
+                        className={styles.input}
+                        style={{ width: 130, fontFamily: "ui-monospace, Consolas, monospace", padding: "7px 10px" }}
+                        placeholder="Tên biến (vd: p)"
+                        value={v.name}
+                        onChange={(e) => {
+                          const next = [...paramVars];
+                          next[vi] = { ...next[vi], name: e.target.value };
+                          setParamVars(next);
+                        }}
+                      />
+                      <span style={{ fontWeight: 900, color: "#4e2f91" }}>=</span>
+                      <input
+                        className={styles.input}
+                        style={{ flex: 1, minWidth: 220, fontFamily: "ui-monospace, Consolas, monospace", padding: "7px 10px" }}
+                        placeholder="Công thức (vd: (d2 % 6) + 24)"
+                        value={v.expr}
+                        onChange={(e) => {
+                          const next = [...paramVars];
+                          next[vi] = { ...next[vi], expr: e.target.value };
+                          setParamVars(next);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className={`${styles.smallBtn} ${styles.smallBtnDanger}`}
+                        onClick={() => setParamVars((prev) => prev.filter((_, i) => i !== vi))}
+                      >
+                        Xóa
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+
           <label className={styles.field}>
             <span className={styles.label}>Nội dung câu hỏi (1–2.000 ký tự)</span>
             <textarea
               className={styles.textarea}
               value={qText}
+              onFocus={() => setActiveTarget({ kind: "text" })}
               onChange={(e) => setQText(e.target.value)}
-              placeholder="Nhập đề bài câu hỏi..."
+              placeholder={paramEnabled ? "Ví dụ: Cho sinh viên MSSV {{mssv}} xét mạng IPv4 có prefix /{{p}}..." : "Nhập đề bài câu hỏi..."}
             />
           </label>
 
@@ -494,6 +814,7 @@ export function TeacherTopicQuestionsView({
               className={styles.textarea}
               style={{ fontFamily: "ui-monospace, Consolas, monospace", minHeight: 74 }}
               value={qCode}
+              onFocus={() => setActiveTarget({ kind: "code" })}
               onChange={(e) => setQCode(e.target.value)}
               placeholder="ssize_t n = recv(fd, buf, sizeof(buf), 0);"
             />
@@ -541,6 +862,7 @@ export function TeacherTopicQuestionsView({
                     <input
                       className={styles.input}
                       value={val}
+                      onFocus={() => setActiveTarget({ kind: "opt", index: idx })}
                       onChange={(e) => {
                         const next = [...optValues];
                         next[idx] = e.target.value;
@@ -571,10 +893,124 @@ export function TeacherTopicQuestionsView({
             <input
               className={styles.input}
               value={explanation}
+              onFocus={() => setActiveTarget({ kind: "explanation" })}
               onChange={(e) => setExplanation(e.target.value)}
               placeholder="Giải thích ngắn gọn vì sao chọn đáp án này..."
             />
           </label>
+
+          {paramEnabled && (
+            <div
+              style={{
+                borderRadius: 16,
+                border: "2px dashed #c4adf5",
+                background: "#fff",
+                padding: "14px 16px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+                <span style={{ fontWeight: 900, fontSize: "0.96rem", color: "#4e2f91" }}>
+                  🔍 Xem thử đề sinh viên nhận được
+                </span>
+
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontSize: "0.86rem", fontWeight: 800, color: "var(--ink-muted)" }}>MSSV mẫu:</span>
+                  <input
+                    className={styles.input}
+                    style={{ width: 126, padding: "5px 10px", fontFamily: "ui-monospace, Consolas, monospace", fontWeight: 800 }}
+                    value={previewMssv}
+                    onChange={(e) => setPreviewMssv(e.target.value)}
+                    placeholder="20230250"
+                  />
+                  <button type="button" className={styles.smallBtn} onClick={randomizePreviewMssv}>
+                    🎲 Đổi MSSV
+                  </button>
+                </div>
+              </div>
+
+              {liveParamSafety && (
+                <div
+                  style={{
+                    padding: "8px 12px",
+                    borderRadius: 12,
+                    fontSize: "0.88rem",
+                    fontWeight: 800,
+                    background: liveParamSafety.ok ? "var(--mint-soft)" : "var(--danger-soft)",
+                    border: `1.5px solid ${liveParamSafety.ok ? "#82d8b2" : "#f2a9b3"}`,
+                    color: liveParamSafety.ok ? "#1a6e4a" : "#a82e3e",
+                  }}
+                >
+                  {liveParamSafety.ok
+                    ? `✓ Đã quét tự động ${liveParamSafety.sampleCount} mẫu MSSV biên (00..99): công thức an toàn, không trùng đáp án.`
+                    : `⚠ ${liveParamSafety.error}`}
+                </div>
+              )}
+
+              {liveParamPreview?.ok && liveParamPreview.resolvedVars ? (
+                <>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {Object.entries(liveParamPreview.resolvedVars).map(([k, v]) => (
+                      <span
+                        key={k}
+                        style={{
+                          fontSize: "0.8rem",
+                          fontFamily: "ui-monospace, Consolas, monospace",
+                          fontWeight: 800,
+                          padding: "3px 8px",
+                          borderRadius: 8,
+                          background: "#f4efff",
+                          color: "#4e2f91",
+                        }}
+                      >
+                        {k} = {k === "mssv" ? liveParamPreview.mssvStr : Number(v.toFixed(6))}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div style={{ padding: "10px 12px", borderRadius: 12, background: "#fcf8f4", border: "1px solid #ece1da" }}>
+                    <p style={{ margin: 0, fontWeight: 800, fontSize: "0.98rem", lineHeight: 1.45 }}>
+                      {liveParamPreview.renderedText || "(Chưa nhập nội dung câu hỏi)"}
+                    </p>
+                    {liveParamPreview.renderedCode && (
+                      <pre className={examStyles.codeBlock} style={{ marginTop: 8, marginBottom: 0 }}>
+                        <code>{liveParamPreview.renderedCode}</code>
+                      </pre>
+                    )}
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 8, marginTop: 10 }}>
+                      {(liveParamPreview.renderedOptions ?? []).map((ro, oi) => {
+                        const isRight = correctIndices.includes(oi);
+                        return (
+                          <div
+                            key={oi}
+                            style={{
+                              padding: "7px 11px",
+                              borderRadius: 10,
+                              border: `1.5px solid ${isRight ? "#74d3a7" : "var(--border)"}`,
+                              background: isRight ? "var(--mint-soft)" : "#fff",
+                              fontWeight: isRight ? 800 : 600,
+                              fontSize: "0.9rem",
+                            }}
+                          >
+                            <strong>{LABELS[oi] ?? oi + 1}.</strong> {ro || "(Trống)"}
+                            {isRight && " ✓"}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                liveParamPreview?.error && (
+                  <div style={{ color: "#a82e3e", fontSize: "0.88rem", fontWeight: 700 }}>
+                    {liveParamPreview.error}
+                  </div>
+                )
+              )}
+            </div>
+          )}
 
           {formErr && (
             <div className={styles.alertWarn} role="alert">
@@ -662,6 +1098,11 @@ export function TeacherTopicQuestionsView({
                           Nhiều đáp án
                         </span>
                       )}
+                      {q.paramSpec?.enabled && (
+                        <span className="cute-badge" style={{ background: "#f2ebff", color: "#5e3ca8", borderColor: "#d3befa" }}>
+                          ✨ Tham số MSSV
+                        </span>
+                      )}
                       {q.usedInExam && (
                         <span className="cute-badge" style={{ background: "var(--lavender-soft)", color: "#5e3ca8", borderColor: "#d4c2f7" }}>
                           Đã dùng thi
@@ -732,6 +1173,39 @@ export function TeacherTopicQuestionsView({
                       );
                     })}
                   </div>
+
+                  {q.paramSpec?.enabled && q.paramSpec.vars.length > 0 && (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: 6,
+                        alignItems: "center",
+                        fontSize: "0.84rem",
+                        fontWeight: 800,
+                        color: "#5e3ca8",
+                        background: "#faf7ff",
+                        border: "1px solid #dfd1fb",
+                        borderRadius: 10,
+                        padding: "6px 10px",
+                      }}
+                    >
+                      <span>Biến MSSV:</span>
+                      {q.paramSpec.vars.map((v) => (
+                        <code
+                          key={v.name}
+                          style={{
+                            background: "#fff",
+                            border: "1px solid #d5c2f8",
+                            borderRadius: 6,
+                            padding: "1px 7px",
+                          }}
+                        >
+                          {v.name} = {v.expr}
+                        </code>
+                      ))}
+                    </div>
+                  )}
 
                   {q.explanation && (
                     <div className={examStyles.explainBox}>💡 Giải thích: {q.explanation}</div>

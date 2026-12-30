@@ -41,12 +41,13 @@ async function prepareRoom(pool, roomId, broadcastNotice, log) {
       return { started: false };
     }
 
-    // Chỉ lấy thí sinh chưa bị loại khỏi phòng.
+    // Chỉ lấy thí sinh chưa bị loại khỏi phòng (kèm student_no để tham số hóa đề theo MSSV).
     const { rows: participants } = await tx.query(
-      `SELECT user_id
-       FROM room_participants
-       WHERE room_id = $1 AND status <> 'KICKED'
-       ORDER BY user_id`,
+      `SELECT rp.user_id, u.student_no
+       FROM room_participants rp
+       JOIN users u ON u.id = rp.user_id
+       WHERE rp.room_id = $1 AND rp.status <> 'KICKED'
+       ORDER BY rp.user_id`,
       [room.id],
     );
 
@@ -81,6 +82,8 @@ async function prepareRoom(pool, roomId, broadcastNotice, log) {
         markUsedInExam: true,
         shuffleQuestions: room.shuffle_questions,
         shuffleOptions: true,
+        studentNo: participant.student_no,
+        userId: participant.user_id,
       });
 
       await tx.query(
@@ -92,6 +95,7 @@ async function prepareRoom(pool, roomId, broadcastNotice, log) {
            status,
            pass_score_snapshot,
            paper_fingerprint,
+           param_values,
            paper_questions,
            grading_keys,
            total_count
@@ -99,7 +103,7 @@ async function prepareRoom(pool, roomId, broadcastNotice, log) {
          VALUES (
            'EXAM',
            $1, $2, $3, 'READY',
-           $4, $5, $6::jsonb, $7::jsonb, $8
+           $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9
          )`,
         [
           room.id,
@@ -107,6 +111,7 @@ async function prepareRoom(pool, roomId, broadcastNotice, log) {
           participant.user_id,
           room.pass_score,
           paper.paperFingerprint,
+          JSON.stringify(paper.paramValues ?? {}),
           JSON.stringify(paper.paperQuestions),
           JSON.stringify(paper.gradingKeys),
           paper.paperQuestions.length,
