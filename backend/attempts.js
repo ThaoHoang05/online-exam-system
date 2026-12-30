@@ -343,6 +343,14 @@ async function saveAnswer(ctx, payload) {
       badRequest();
     }
 
+    const questionType = question.questionType ?? question.question_type;
+    if (
+      questionType === 'SINGLE_CHOICE'
+      && answerValue.optionIds.length > 1
+    ) {
+      badRequest();
+    }
+
     const existing = await tx.query(
       `SELECT last_seq, answer_value, flagged, saved_at
        FROM public.attempt_answers
